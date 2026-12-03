@@ -1,3 +1,7 @@
+- version: 0.48.5
+  zh: "修复客户报告同步按钮的中英文文案。"
+  en: "Fix the wording on customer report sync buttons."
+
 - version: 0.48.4
   zh: "内容详情、发布记录和效果页面中的原帖链接统一使用系统默认浏览器打开。"
   en: "Open published-content links from details, publishing records and performance views in the system default browser."
