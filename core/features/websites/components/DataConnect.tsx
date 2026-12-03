@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BarChart3, Check, Link2, Loader2, Search, Sparkles, RefreshCw } from 'lucide-react'
 import Select from './Select'
 import { Button, cx } from './ui'
-import { listOAuthConnections, runLocal, startOAuthConnection } from '../lib/shuttle'
+import { listOAuthConnections, runLocal, startOAuthConnection, type OAuthConnection } from '../lib/shuttle'
 import { fmtNum } from '../lib/format'
 import { tr } from '../lib/i18n'
 import { useCanRun } from '../lib/useShuttle'
@@ -17,6 +17,16 @@ type Status = {
 }
 type One = { property?: string; error?: string; skipped?: boolean }
 type Picks = { gsc: { value: string; label: string }[] | null; ga4: { value: string; label: string }[] | null }
+type GoogleConnection = OAuthConnection & { unavailable_reason?: string; setup_url?: string }
+
+async function loadGoogle(): Promise<GoogleConnection | null> {
+  const list = await listOAuthConnections().catch(() => [])
+  return list.find((c) => c.key === 'google') ?? null
+}
+
+function googleReady(g: GoogleConnection | null) {
+  return !!g?.available && g.accounts.some((a) => !a.needs_reconnect && !a.missing_scopes?.length)
+}
 
 /**
  * 总览页的「连接数据」（local/dataconnect.ts）：主网站的谷歌搜索后台（GSC）、谷歌分析（GA4）、AI 搜索检测在这一处连，不用去各个页面找。
@@ -25,7 +35,7 @@ type Picks = { gsc: { value: string; label: string }[] | null; ga4: { value: str
  */
 export default function DataConnect({ ctx }: { ctx: Ctx }) {
   const [st, setSt] = useState<Status | null>(null)
-  const [google, setGoogle] = useState<boolean | null>(null) // null = 读不到（不在 Annulo 里）
+  const [google, setGoogle] = useState<GoogleConnection | null>(null)
   const [busy, setBusy] = useState<'' | 'google' | 'link' | 'geo' | 'delivery'>('')
   const [errs, setErrs] = useState<{ gsc?: string; ga4?: string; geo?: string; google?: string; delivery?: string }>({})
   const [picks, setPicks] = useState<Picks>({ gsc: null, ga4: null })
@@ -36,10 +46,9 @@ export default function DataConnect({ ctx }: { ctx: Ctx }) {
   const load = useCallback(async () => {
     const s = await runLocal<Status>('dataconnect.status', {}).catch(() => null)
     setSt(s)
-    const g = await listOAuthConnections().then((l) => l.find((c) => c.key === 'google')).catch(() => undefined)
-    const ok = g === undefined ? null : !!g.accounts.some((a) => !a.needs_reconnect)
-    setGoogle(ok)
-    return { s, ok }
+    const g = await loadGoogle()
+    setGoogle(g)
+    return { s, ok: googleReady(g) }
   }, [])
 
   const link = useCallback(async (pick?: { gsc?: string; ga4?: string }) => {
@@ -80,9 +89,9 @@ export default function DataConnect({ ctx }: { ctx: Ctx }) {
       const until = Date.now() + 5 * 60_000
       while (Date.now() < until) {
         await new Promise((r) => setTimeout(r, 2000))
-        const g = await listOAuthConnections().then((l) => l.find((c) => c.key === 'google')).catch(() => undefined)
-        if (g?.accounts.some((a) => !a.needs_reconnect)) {
-          setGoogle(true)
+        const g = await loadGoogle()
+        if (googleReady(g)) {
+          setGoogle(g)
           tried.current = true
           setBusy('')
           await link()
@@ -115,7 +124,9 @@ export default function DataConnect({ ctx }: { ctx: Ctx }) {
   const ga4Done = !!st.ga4?.property
   const geoDone = !!st.geo?.engines.length
   const deliveryPending = st.delivery?.some(r => r.status !== 'synced')
-  const allDone = google !== false && gscDone && ga4Done && geoDone && !deliveryPending
+  const googleDone = googleReady(google) && !errs.google && busy !== 'google'
+  const googleUnavailable = !google?.available && google?.unavailable_reason
+  const allDone = googleDone && gscDone && ga4Done && geoDone && !deliveryPending
 
   // 都连好了：收成一行，点开看每一项
   if (allDone && !open)
@@ -148,9 +159,13 @@ export default function DataConnect({ ctx }: { ctx: Ctx }) {
             finally { setBusy('') }
           }}>{busy === 'delivery' ? <Loader2 className="animate-spin" /> : null}{tr('connect.delivery_retry')}</Button>} />}
 
-        <Row icon={<Link2 className="size-4" />} title={tr('connect.google')} done={google === true}
-          detail={google === null ? tr('connect.google_offline') : google ? tr('connect.google_on') : tr('connect.google_off')} error={errs.google}
-          action={google === false && (
+        <Row icon={<Link2 className="size-4" />} title={tr('connect.google')} done={googleDone}
+          detail={googleUnavailable || tr(google === null ? 'connect.google_offline' : googleDone ? 'connect.google_on' : 'connect.google_off')} error={errs.google}
+          action={googleUnavailable && google?.setup_url === '/admin#creght' ? (
+            <Button size="sm" variant="outline" onClick={() => window.open(google.setup_url, '_blank', 'noopener,noreferrer')}>
+              {tr('connect.google_setup')}
+            </Button>
+          ) : google && !googleDone && !googleUnavailable && (
             <Button size="sm" disabled={disabled} onClick={connectGoogle}>
               {busy === 'google' ? <Loader2 className="animate-spin" /> : null}{busy === 'google' ? tr('connect.google_waiting') : tr('connect.google_btn')}
             </Button>
@@ -159,12 +174,12 @@ export default function DataConnect({ ctx }: { ctx: Ctx }) {
           <Row icon={<Search className="size-4" />} title="Search Console" done={gscDone}
             detail={gscDone ? (st.gsc.synced_at ? tr('connect.gsc_numbers', { clicks: fmtNum(st.gsc.clicks), impressions: fmtNum(st.gsc.impressions) }) : tr('connect.linked', { name: st.gsc.property.replace(/^sc-domain:/, '') })) : tr('connect.gsc_off')}
             error={!gscDone ? errs.gsc : undefined}
-            action={!gscDone && google && <Picker options={picks.gsc} busy={busy === 'link'} disabled={disabled} onAuto={() => link()} onPick={(v) => link({ gsc: v })} />} />
+            action={!gscDone && googleDone && <Picker options={picks.gsc} busy={busy === 'link'} disabled={disabled} onAuto={() => link()} onPick={(v) => link({ gsc: v })} />} />
         )}
         <Row icon={<BarChart3 className="size-4" />} title="Google Analytics 4" done={ga4Done}
           detail={ga4Done ? tr('connect.linked', { name: st.ga4!.property }) : tr('connect.ga4_off')}
           error={!ga4Done ? errs.ga4 : undefined}
-          action={!ga4Done && google && <Picker options={picks.ga4} busy={busy === 'link'} disabled={disabled} onAuto={() => link()} onPick={(v) => link({ ga4: v })} />} />
+          action={!ga4Done && googleDone && <Picker options={picks.ga4} busy={busy === 'link'} disabled={disabled} onAuto={() => link()} onPick={(v) => link({ ga4: v })} />} />
         <Row icon={<Sparkles className="size-4" />} title={tr('connect.geo')} done={geoDone}
           detail={!geoDone ? tr('connect.geo_off') : st.geo?.last ? tr('connect.geo_last', { n: st.geo.last.visibility ?? 0 }) : tr('connect.geo_on')}
           error={errs.geo}
