@@ -709,6 +709,7 @@
     "google_off": "Connect once; Search Console and GA4 both use it (read-only)",
     "google_offline": "Open this in Annulo to connect",
     "google_btn": "Connect Google",
+    "google_setup": "Configure Google OAuth client",
     "google_waiting": "Authorizing in your browser…",
     "google_timeout": "Didn't see the authorization finish: authorize in your browser, then click again",
     "gsc_off": "Impressions, clicks and rankings on Google Search",
