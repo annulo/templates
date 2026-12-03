@@ -2003,6 +2003,7 @@
     "google_off": "连一次，Search Console 和 GA4 都用它（只读）",
     "google_offline": "在 Annulo 里打开才能连",
     "google_btn": "连接 Google",
+    "google_setup": "配置 Google OAuth 客户端",
     "google_waiting": "在浏览器里授权…",
     "google_timeout": "没等到授权完成：在浏览器里授权后再点一次",
     "gsc_off": "谷歌搜索的展示、点击、排名",

@@ -2,6 +2,10 @@
 # Annulo 的升级卡片按界面语言从这里取（没有这种语言用 en）；git tag 的说明只写英文，文件里没有这一版时才用它。
 # Upgrade notes, newest first: each entry has a version plus one note per language (zh, en, … add more as needed).
 
+- version: 0.35.6
+  zh: "修复 Google 授权失败时仍显示数据已连接的问题。"
+  en: "Fix data connections appearing complete after Google authorization fails."
+
 - version: 0.35.5
   zh: "修复客户报告同步按钮的中英文文案。"
   en: "Fix the wording on customer report sync buttons."
