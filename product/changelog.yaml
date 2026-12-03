@@ -1,3 +1,7 @@
+- version: 0.48.6
+  zh: "修复 Google 授权失败时仍显示数据已连接的问题。"
+  en: "Fix data connections appearing complete after Google authorization fails."
+
 - version: 0.48.5
   zh: "修复客户报告同步按钮的中英文文案。"
   en: "Fix the wording on customer report sync buttons."
