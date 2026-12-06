@@ -42,7 +42,8 @@ export default function GoogleSearch({
     [data, setData] = useState<any>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
-    [page, setPage] = useState(0);
+    [page, setPage] = useState(0),
+    [revision, refresh] = useState(0);
   useEffect(() => {
     setFilters({});
     setData(null);
@@ -75,7 +76,7 @@ export default function GoogleSearch({
     channel?.gsc_link_disabled,
     period,
     filters,
-    ctx.rev,
+    revision,
   ]);
   useEffect(() => setPage(0), [tab, data]);
   const label = (d: string) => tr("console." + d);
@@ -165,6 +166,7 @@ export default function GoogleSearch({
               />
               {tr("console.compare")}
             </label>
+            <Button type="button" variant="outline" onClick={() => refresh(r => r + 1)}>{tr("common.refresh")}</Button>
             {["country", "device"].map((d) => (
               <Select
                 variant="inline"
