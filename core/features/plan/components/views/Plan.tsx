@@ -32,6 +32,8 @@ export default function PlanView({ctx,params={},setParam,tabs=[]}:{ctx:Ctx;param
     const draftBatch=b.batches.find((r:any)=>r.id===item.batch_id&&r.status!=='live')
     if(draftBatch)return <Button size="sm" onClick={()=>{setBatch(draftBatch);setSelected(draftBatch.selected_ids)}}>{t('review_draft')}</Button>
     if(item.chat_id)return <Button size="sm" variant="outline" onClick={()=>openChat(item.chat_id)}>{tr('plan.continue_chat')}</Button>
+    // AI 说错品牌：纠正在 AI 搜索推荐页上做（改官网、等下一轮、判断改口），这里直接带过去并定位到这个问题
+    if(item.kind==='brand')return <Button size="sm" onClick={()=>ctx.go('geo',{channel:item.channel_id,q:(item.question_ids||[])[0]||''})}>{t('open_corrections')}</Button>
     if(item.kind==='legacy'&&item.action){const a=item.action;return a.kind==='go'?<Button size="sm" onClick={()=>ctx.go(a.view,a.params)}>{t('start')}</Button>:<TaskButton task={a.task} input={{...a.input,growth_item_id:item.id}} onFinished={load}>{t('start')}</TaskButton>}
     return <TaskButton task="batch-improve" input={{ids:b.items.filter((r:any)=>r.kind===item.kind&&['pending','doing'].includes(r.status)&&!r.batch_id).map((r:any)=>r.id)}} onFinished={load}>{t('start')}</TaskButton>
   }

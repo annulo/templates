@@ -2,6 +2,7 @@ import { L } from './_i18n'
 import { expectedCtr } from './_gsc'
 import { originsJson } from '../lib/origins'
 import { create as createLanding } from './landing'
+import { backfillCorrections } from './_geo_fix'
 
 export const cloud = ['scan', 'list', 'board', 'mark', 'markSeen', 'add', 'choose', 'toContent', 'merge', 'rebuild']
 export const parse = <T,>(v: any, fallback: T): T => { try { return typeof v === 'string' ? JSON.parse(v) : v ?? fallback } catch { return fallback } }
@@ -74,11 +75,18 @@ export function signals(ctx: any): Item[] {
     const channel=kw?.channel_id||origins.find(o=>o.channel_id)?.channel_id||t.channel_id||''
     content(channel,kw?.cluster||t.search_query||t.title,evidence('topic',t,t.title),{topic_id:t.id,target_queries:t.search_query?[t.search_query]:[],question_ids:origins.filter(o=>['geo','geo_question'].includes(o.type)).map(o=>o.id)})
   }
+  // AI 说错品牌：按纠正表（websites 的 geo_corrections）一个问题一条事项，几个 AI 的纠正挂在一起；没结束的才算信号。
+  // 状态在 scan 里按纠正同步：有待处理（open / still_wrong）→ 待做；都改了官网 → 已上线，等数据；都改口了 → 完成
+  try{backfillCorrections(ctx)}catch{}
+  const corrections=all(ctx,'geo_corrections'), hasCorrections=corrections.length>0
+  const byQuestion=new Map<string,any[]>()
+  for(const c of corrections.filter(c=>!['corrected','dismissed'].includes(c.status))){const k=`${c.channel_id}:${c.question_id}`;byQuestion.set(k,[...(byQuestion.get(k)||[]),c])}
+  for(const [k,cs] of byQuestion) add({key:`brand:${k}`,kind:'brand',channel_id:cs[0].channel_id,title:L(ctx,`纠正 AI 品牌介绍：${cs[0].question}`,`Correct AI brand facts: ${cs[0].question}`),why:cs.map(c=>c.report).filter(Boolean).join(' · '),ref_table:'geo_corrections',ref_id:cs[0].id,question_ids:[cs[0].question_id],evidence:cs.map(c=>evidence('geo_correction',c,`${c.engine}: ${c.report||c.question}`))})
   const latest=new Map<string,any>()
   for(const g of all(ctx,'geo_results')) { const key=`${g.channel_id}:${g.question_id||g.question}:${g.engine}`;if(!latest.has(key)||String(g.created_at)>String(latest.get(key).created_at))latest.set(key,g) }
   for(const g of latest.values()) {
-    if(g.user_report) add({key:`brand:${g.channel_id}:${g.question_id||g.id}`,kind:'brand',channel_id:g.channel_id,title:L(ctx,`纠正 AI 品牌介绍：${g.question}`,`Correct AI brand facts: ${g.question}`),why:g.user_report,ref_table:'geo_results',ref_id:g.id,question_ids:[g.question_id].filter(Boolean),evidence:[evidence('geo_question',{...g,id:g.question_id||g.id},g.question)]})
-    else if(!g.cited && g.kind!=='facts') {
+    if(g.user_report && !hasCorrections) add({key:`brand:${g.channel_id}:${g.question_id||g.id}`,kind:'brand',channel_id:g.channel_id,title:L(ctx,`纠正 AI 品牌介绍：${g.question}`,`Correct AI brand facts: ${g.question}`),why:g.user_report,ref_table:'geo_results',ref_id:g.id,question_ids:[g.question_id].filter(Boolean),evidence:[evidence('geo_question',{...g,id:g.question_id||g.id},g.question)]})
+    else if(!g.user_report && !g.cited && g.kind!=='facts') {
       const q=all(ctx,'geo_questions').find(q=>q.id===g.question_id)
       content(g.channel_id,q?.theme||q?.cluster||g.question,evidence('geo_question',{...g,id:g.question_id||g.id},g.question),{question_ids:[g.question_id].filter(Boolean)})
     }
@@ -104,6 +112,7 @@ export function scan(_: {},ctx:any) {
   for(const r of old){
     if(['leads_high','leads_stale'].includes(r.kind)){ctx.db.update('growth_items',r.id,{status:'dismissed',active_signal:false,week:''});continue}
     if(!keys.has(r.key)&&!kept.has(r.id)&&!r.legacy_id&&!r.manual&&r.active_signal!==false)ctx.db.update('growth_items',r.id,{active_signal:false})
+    if(r.kind==='brand'&&r.ref_table==='geo_corrections'){const qid=parse<string[]>(r.question_ids,[])[0];const cs=all(ctx,'geo_corrections').filter(c=>c.channel_id===r.channel_id&&c.question_id===qid&&c.status!=='dismissed');const next=!cs.length?null:cs.every(c=>c.status==='corrected')?'done':cs.some(c=>['open','still_wrong'].includes(c.status))?(r.status==='waiting'||r.status==='done'?'pending':null):'waiting';if(next&&next!==r.status)ctx.db.update('growth_items',r.id,{status:next,...(next==='done'?{resolved_at:now()}:{}),...(next==='pending'?{retry_note:L(ctx,'下一轮 AI 还是说错，换一种改法：把正确说法写进更多页面或第三方资料。','The AI still has it wrong; try another fix: state the fact on more pages or third-party listings.')}:{})});continue}
     if(r.status==='waiting'&&r.change_id){const c=ctx.db.get('site_changes',r.change_id);if(c&&['reviewed','no_data'].includes(c.status))ctx.db.update('growth_items',r.id,{status:c.verdict==='better'?'done':'pending',week:c.verdict==='better'?r.week:'',batch_id:c.verdict==='better'?r.batch_id:'',chat_id:c.verdict==='better'?r.chat_id:'',active_signal:true,retry_note:c.verdict==='better'?'':L(ctx,'这次未见改善，先审查意图与收录，再换一种改法。','No improvement yet; review intent and indexing, then try a different approach.'),resolved_at:now()})}
   }
   migrate(ctx)

@@ -44,3 +44,25 @@ annulo run geo.saveFix --input @/tmp/geo-ask.json
 ```
 
 存完在对话里回复用户，最该先做的一件事放最前面。**这一步只查和写建议，不要去改站点代码、不要自己加问题或改检测设置**；用户确认后要改页面、写文章，再按对应的做法去做。
+
+## 4. 说错了的：跟到 AI 改口
+
+上下文里的 `correction` 是这个问题在这个 AI 上还没结束的纠正（页面上点「这里说错了」时记的）。用户在对话里说的是说错了、但 `correction` 是空的，先记一条：
+
+```bash
+cat > /tmp/geo-report.json <<'JSON'
+{ "result_id": "<id>", "report": "哪里说错了、实际是什么（用户的原话）" }
+JSON
+annulo run geo.report --input @/tmp/geo-report.json
+```
+
+用户确认后你改了官网（补页面、改说法，照改站的做法先推预览、用户确认再上线），**上线后登记**，之后这个 AI 下一轮的新回答会摆在页面上让用户对照判断改口没有：
+
+```bash
+cat > /tmp/geo-sitefix.json <<'JSON'
+{ "id": "<correction.id>", "note": "改了哪个页面、补了哪句话" }
+JSON
+annulo run geo.siteFixed --input @/tmp/geo-sitefix.json
+```
+
+改口没有由用户判断（页面上「已改口 / 还是错」），你不要替用户调 `geo.judge`；给不给客户看（`geo.share`）也由用户在页面上点。

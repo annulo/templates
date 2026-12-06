@@ -268,6 +268,7 @@
     "requirements": "批量改动的要求",
     "open_article": "去内容中心",
     "open_landing": "继续做落地页",
-    "content_choice": "选择下面的文章或落地页，沿用内容中心的预览和发布流程。"
+    "content_choice": "选择下面的文章或落地页，沿用内容中心的预览和发布流程。",
+    "open_corrections": "去纠正"
   }
 }
