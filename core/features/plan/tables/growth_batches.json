@@ -1,0 +1,38 @@
+{
+  "name": "growth_batches",
+  "json_schema": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string"
+      },
+      "item_ids": {
+        "type": "string"
+      },
+      "rows": {
+        "type": "string"
+      },
+      "selected_ids": {
+        "type": "string"
+      },
+      "chat_id": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "preview_url": {
+        "type": "string"
+      },
+      "created_at": {
+        "type": "string"
+      },
+      "updated_at": {
+        "type": "string"
+      }
+    }
+  }
+}

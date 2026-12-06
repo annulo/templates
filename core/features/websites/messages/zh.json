@@ -107,7 +107,7 @@
     "review_hint": "上线 17 天后对比改动前后的数据，在「SEO 与关键词 → 效果追踪」里看",
     "review_no_data": "复查：数据不足",
     "review_v": "复查：{v}",
-    "reviewing": "复查中",
+    "reviewing": "已上线，等数据",
     "score_aria": "得分 {n}",
     "score_at": "{score} 分 · {when}",
     "sev_high": "严重",
@@ -494,7 +494,7 @@
     "link_desc": "在 Annulo 里连接一次 Google 账号（只读），就能在这里看每个页面的搜索点击、展示次数和排名。数据每天自动同步一次。",
     "link_offline": "从 Annulo 打开后台才能连接。",
     "link_title": "把「{name}」关联到 Google Search Console",
-    "live": "已上线，复查中",
+    "live": "已上线，已上线，等数据",
     "live_at": "{when}上线",
     "main_queries": "主要搜索词：{q}",
     "mark_live": "已上线，开始复查",
@@ -770,7 +770,9 @@
     "run_queue": "运行检查队列",
     "reasons": "未收录原因",
     "filter": "筛选",
-    "invalid_url": "请输入有效的网址"
+    "invalid_url": "请输入有效的网址",
+    "add_week": "加到本周要做",
+    "added_week": "已加到本周要做"
   },
   "nav": {
     "indexing": "Google 收录",

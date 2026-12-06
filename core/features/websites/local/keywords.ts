@@ -10,7 +10,7 @@ import { originsJson } from '../lib/origins'
 export const cloud = ['list', 'context', 'save', 'setStatus', 'toTopic', 'markSeen', 'add']
 
 // 要出网（联想接口）、要 Google 授权、要开用户 Chrome 的：手机上点了转给电脑上开着的 Annulo 跑
-export const remote = ['expand', 'refresh', 'serp']
+export const remote = ['scheduled', 'expand', 'refresh', 'serp']
 
 // 关键词挖掘：哪些词值得做、能做起来（设计见 docs/keywords.md）。
 //
@@ -530,3 +530,11 @@ export function markSeen(input: { channel_id?: string; ids?: string[] }, ctx: an
   for (const k of rowsOf(ctx, input?.channel_id)) if (k.seen === false && k.status !== 'raw' && (!ids || ids.has(k.id))) (ctx.db.update('keywords', k.id, { seen: true }), n++)
   return { marked: n }
 }
+
+// Plan-enabled projects use weekly.prepare; creator keeps this standalone schedule.
+export async function scheduled(input: any, ctx: any) {
+  try { if (require('./wee' + 'kly.ts')) return { skipped: 'Managed by weekly.prepare' } } catch {}
+  return refresh(input, ctx)
+}
+
+declare const require: (path:string)=>any

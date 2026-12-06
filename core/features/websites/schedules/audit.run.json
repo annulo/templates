@@ -1,5 +1,5 @@
 {
-  "fn": "audit.run",
+  "fn": "audit.scheduled",
   "every": "7d",
   "name": "每周体检所有独立站"
 }

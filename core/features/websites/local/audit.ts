@@ -22,7 +22,7 @@ import { keywordChecks } from './_audit_keywords'
 import { indexChecks, type IndexSummary } from './_audit_index'
 
 // 要电脑的（浏览器、本机授权、密钥、外部接口）：手机上点了转给电脑上开着的 Shuttle 跑（设置 → 远程访问）
-export const remote = ['run', 'publish']
+export const remote = ['scheduled', 'run', 'publish']
 
 type Channel = { id: string; name: string; type: string; project_id?: string; site_id?: string; preview_url?: string; live_url?: string; gsc_property?: string; gsc_link_disabled?: boolean }
 type Issue = { ignored_pages?: string; id: string; channel_id: string; check: string; status: string; title?: string; pages?: string }
@@ -1178,3 +1178,11 @@ export function classifyPage(input: { channel_id: string; page: string; type: st
   ctx.db.update('index_status', row.id, { page_type: input.type, type_source: 'assistant', needs_classification: input.type === 'unknown' })
   return { ok: true }
 }
+
+// Plan-enabled projects use weekly.prepare; creator keeps this standalone schedule.
+export async function scheduled(input: any, ctx: any) {
+  try { if (require('./wee' + 'kly.ts')) return { skipped: 'Managed by weekly.prepare' } } catch {}
+  return run(input, ctx)
+}
+
+declare const require: (path:string)=>any

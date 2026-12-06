@@ -1,3 +1,4 @@
+import AddToWeek from '../AddToWeek'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ExternalLink, Lightbulb, ListPlus, Loader2, MessageCircle, Pause, Pencil, Play, Plus, RotateCw, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import { Badge, Button, Dialog, ErrorDetails, Field, Notice, Panel, PageHeader, Skeleton, cx, fmtTime, inputCls, toast, type Tone } from '../ui'
@@ -431,9 +432,9 @@ export default function Geo({ ctx, params, setParam }: { ctx: Ctx; params: Recor
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                   {cols.length > 0 ? <Legend items={REC_LEGEND()} /> : <span />}
                   {uncited.length > 0 && (
-                    <TaskLaunchButton task={TOPICS_TASK} reqKey="topic_requirements" input={{ channel_id: channel.id }} match={(r) => r.input?.channel_id === channel.id && !r.input?.question_ids} title={tr('geo.to_topics', { n: uncited.length })} desc={tr('geo.topics_desc', { n: uncited.length })} reqTitle={tr('geo.topics_req_title')} reqHint={tr('geo.topics_req_hint')} startLabel={tr('geo.topics_start')} variant="outline" icon={Lightbulb}>
+                    <AddToWeek input={{channel_id:channel.id,question_ids:uncited.map(q=>q.id)}} fallback={<TaskLaunchButton task={TOPICS_TASK} reqKey="topic_requirements" input={{ channel_id: channel.id }} match={(r) => r.input?.channel_id === channel.id && !r.input?.question_ids} title={tr('geo.to_topics', { n: uncited.length })} desc={tr('geo.topics_desc', { n: uncited.length })} reqTitle={tr('geo.topics_req_title')} reqHint={tr('geo.topics_req_hint')} startLabel={tr('geo.topics_start')} variant="outline" icon={Lightbulb}>
                       {tr('geo.to_topics', { n: uncited.length })}
-                    </TaskLaunchButton>
+                    </TaskLaunchButton>}/>
                   )}
                 </div>
                 <Matrix cols={cols} head={tr('geo.m_rec_head', { n: recQs.length })} sub={(c) => <RecColHead runs={runs} eng={c.key} />}>
@@ -891,9 +892,9 @@ function RecRow({ q, cols, get, askingOf, changeOf, channel, onChanged, onEdit, 
           </button>
           <div className="flex shrink-0 items-center">
             {asked && !anyCited && (
-              <TaskLaunchButton task={TOPICS_TASK} reqKey="topic_requirements" input={{ channel_id: channel.id, question_ids: [q.id] }} match={(r) => (r.input?.question_ids as string[] | undefined)?.includes(q.id) ?? false} title={tr('geo.gen_topic')} desc={tr('geo.topic_one_desc', { q: q.question })} reqTitle={tr('geo.topics_req_title')} reqHint={tr('geo.topics_req_hint')} startLabel={tr('geo.topics_start')} variant="ghost" icon={Lightbulb} className="text-primary-text">
+<AddToWeek input={{channel_id:channel.id,question_ids:[q.id],query:q.question}} fallback={<TaskLaunchButton task={TOPICS_TASK} reqKey="topic_requirements" input={{ channel_id: channel.id, question_ids: [q.id] }} match={(r) => (r.input?.question_ids as string[] | undefined)?.includes(q.id) ?? false} title={tr('geo.gen_topic')} desc={tr('geo.topic_one_desc', { q: q.question })} reqTitle={tr('geo.topics_req_title')} reqHint={tr('geo.topics_req_hint')} startLabel={tr('geo.topics_start')} variant="ghost" icon={Lightbulb} className="text-primary-text">
                 {tr('geo.gen_topic')}
-              </TaskLaunchButton>
+              </TaskLaunchButton>}/>
             )}
             <QuestionActions q={q} onChanged={onChanged} onEdit={onEdit} />
           </div>

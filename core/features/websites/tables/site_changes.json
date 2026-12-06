@@ -63,6 +63,18 @@
       "created_at": {
         "type": "string",
         "description": "创建时间 ISO8601"
+      },
+      "growth_item_id": {
+        "type": "string"
+      },
+      "target_queries": {
+        "type": "string"
+      },
+      "question_ids": {
+        "type": "string"
+      },
+      "discovery": {
+        "type": "string"
       }
     },
     "required": [

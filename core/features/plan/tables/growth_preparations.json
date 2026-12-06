@@ -1,0 +1,38 @@
+{
+  "name": "growth_preparations",
+  "json_schema": {
+    "type": "object",
+    "properties": {
+      "week": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "steps": {
+        "type": "string"
+      },
+      "draft_at": {
+        "type": "string"
+      },
+      "draft_status": {
+        "type": "string"
+      },
+      "chat_id": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      },
+      "started_at": {
+        "type": "string"
+      },
+      "finished_at": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      }
+    }
+  }
+}

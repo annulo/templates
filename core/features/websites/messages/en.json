@@ -770,7 +770,9 @@
     "run_queue": "Run inspection queue",
     "reasons": "Reasons pages are not indexed",
     "filter": "Filter",
-    "invalid_url": "Enter a valid URL"
+    "invalid_url": "Enter a valid URL",
+    "add_week": "Add to this week",
+    "added_week": "Added to this week"
   },
   "nav": {
     "indexing": "Google indexing",

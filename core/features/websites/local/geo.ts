@@ -6,7 +6,7 @@ import { L } from './_i18n'
 import { ask as aichatAsk, sites as aichatSites } from './aichat'
 
 // 要电脑的（浏览器、本机授权、密钥、外部接口）：手机上点了转给电脑上开着的 Shuttle 跑（设置 → 远程访问）
-export const remote = ['check', 'brandQuestions', 'autoEngine']
+export const remote = ['scheduled', 'check', 'brandQuestions', 'autoEngine']
 
 // AI 搜索检测（本机函数，Shuttle 在用户电脑上直接跑，不经过助手）。拿问题逐条问 ChatGPT（联网搜索），按问题类型看三件事：
 //
@@ -837,4 +837,10 @@ export function saveQuestions(input: { channel_id: string; questions: { question
   }
   if (!saved.length) throw new Error(L(ctx, '一个都没存：没有问题，或者都和已有的重复了', 'Nothing saved: no questions, or all duplicate existing ones'))
   return { saved, skipped }
+}
+
+// Plan-enabled projects use weekly.prepare; creator keeps this standalone schedule.
+export async function scheduled(input: any, ctx: any) {
+  try { if (require('./wee' + 'kly.ts')) return { skipped: 'Managed by weekly.prepare' } } catch {}
+  return check(input, ctx)
 }

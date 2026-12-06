@@ -70,14 +70,6 @@ function planItems(ctx: any): Item[] {
     return []
   }
   const out: Item[] = []
-  if (week.checkpoint_due)
-    out.push({
-      key: 'plan-checkpoint-' + week.checkpoint_due, done: false,
-      title: L(ctx, `增长计划到 Day ${week.checkpoint_due} 检查点了`, `Growth plan: day ${week.checkpoint_due} checkpoint is due`),
-      why: L(ctx, '对着开始时的数据看效果，排好下一阶段', 'Compare with the baseline and plan the next phase'),
-      action: { kind: 'go', view: 'plan' }, action_label: L(ctx, '去检查', 'Review'),
-      ask: { task: 'plan-checkpoint', input: { day: week.checkpoint_due } },
-    })
   for (const it of week.items ?? [])
     out.push({
       key: 'plan-item-' + it.id, done: false,

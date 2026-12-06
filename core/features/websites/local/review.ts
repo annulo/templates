@@ -1,3 +1,4 @@
+import { citationEvidence, finishGrowth } from './_growth_review'
 import { L } from './_i18n'
 import { visitsBetween } from './_creght'
 import { DAY, notConnected, query, ymd } from './_gsc'
@@ -22,9 +23,9 @@ export const remote = ['check', 'track']
 //   两边都没数据（样本太小：前后点击或 PV 加起来 < 10）算 no_data。
 //   挂在这条改动上的关键词（上线时 _keyword_track.ts 挂的），按每个词读 GSC 前后两段，各写一句结论到 keywords.review_*。
 
-type Change = { id: string; channel_id: string; kind: ChangeKind; ref_id: string; title: string; pages?: string; live_at: string; review_at: string; status: string }
+type Change = { target_queries?: string; question_ids?: string; id: string; channel_id: string; kind: ChangeKind; ref_id: string; title: string; pages?: string; live_at: string; review_at: string; status: string }
 type Channel = { id: string; name: string; project_id?: string; site_id?: string; gsc_property?: string }
-type Metrics = { source: 'gsc' | 'visits'; start: string; end: string; clicks?: number; impressions?: number; ctr?: number; position?: number; pv?: number }
+type Metrics = { source: 'gsc' | 'visits'; start: string; end: string; clicks?: number; impressions?: number; ctr?: number | null; position?: number | null; pv?: number }
 
 const KINDS: ChangeKind[] = ['issue_fix', 'search_meta', 'search_content', 'article', 'landing']
 const THRESHOLD = 0.15
@@ -61,7 +62,7 @@ function pagesOf(c: Change): string[] {
 
 /** GSC：每个页面按 page 过滤查一次（一组 filters 里是 AND，没法一次 OR），加起来；排名按曝光加权 */
 async function gscMetrics(ctx: any, property: string, pages: string[], startMs: number, endMs: number): Promise<Metrics> {
-  const m: Metrics = { source: 'gsc', start: ymd(startMs), end: ymd(endMs), clicks: 0, impressions: 0, ctr: 0, position: 0 }
+  const m: Metrics = { source: 'gsc', start: ymd(startMs), end: ymd(endMs), clicks: 0, impressions: 0, ctr: null, position: null }
   let posW = 0
   for (const page of pages.slice(0, 20)) {
     const rows = await query(ctx, property, { start: m.start, end: m.end, dimensions: ['page'], rowLimit: 10, page })
@@ -71,8 +72,8 @@ async function gscMetrics(ctx: any, property: string, pages: string[], startMs: 
       posW += r.position * r.impressions
     }
   }
-  m.ctr = m.impressions ? Math.round((m.clicks! / m.impressions) * 10000) / 10000 : 0
-  m.position = m.impressions ? Math.round((posW / m.impressions) * 10) / 10 : 0
+  m.ctr = m.impressions ? Math.round((m.clicks! / m.impressions) * 10000) / 10000 : null
+  m.position = m.impressions ? Math.round((posW / m.impressions) * 10) / 10 : null
   return m
 }
 
@@ -106,7 +107,7 @@ function judge(before: Metrics, after: Metrics, ctx: any): { verdict: 'better' |
     if (verdict === 'worse' && Math.abs(dr) <= THRESHOLD) verdict = 'flat'
     const word = ({ better: L(ctx, '变好了', 'Better'), flat: L(ctx, '没有明显变化', 'No clear change'), worse: L(ctx, '变差了', 'Worse') } as const)[verdict]
     const why = verdict === 'flat' && dc < -THRESHOLD ? L(ctx, '（曝光同步下降，点击率基本没变，是搜索量整体变少）', ' (impressions fell too while CTR held, so overall search volume dropped)') : ''
-    return { verdict, summary: L(ctx, `${word}：点击 ${b} → ${a}（${fmtPct(dc)}），曝光 ${fmtPct(di)}，点击率 ${((before.ctr ?? 0) * 100).toFixed(1)}% → ${((after.ctr ?? 0) * 100).toFixed(1)}%，排名 ${before.position || '-'} → ${after.position || '-'}${why}`, `${word}: clicks ${b} → ${a} (${fmtPct(dc)}), impressions ${fmtPct(di)}, CTR ${((before.ctr ?? 0) * 100).toFixed(1)}% → ${((after.ctr ?? 0) * 100).toFixed(1)}%, position ${before.position || '-'} → ${after.position || '-'}${why}`) }
+    return { verdict, summary: L(ctx, `${word}：点击 ${b} → ${a}（${fmtPct(dc)}），曝光 ${fmtPct(di)}，点击率 ${before.ctr==null?'—':(before.ctr*100).toFixed(1)+'%'} → ${after.ctr==null?'—':(after.ctr*100).toFixed(1)+'%'}，排名 ${before.position || '-'} → ${after.position || '-'}${why}`, `${word}: clicks ${b} → ${a} (${fmtPct(dc)}), impressions ${fmtPct(di)}, CTR ${before.ctr==null?'—':(before.ctr*100).toFixed(1)+'%'} → ${after.ctr==null?'—':(after.ctr*100).toFixed(1)+'%'}, position ${before.position || '-'} → ${after.position || '-'}${why}`) }
   }
   const b = before.pv ?? 0, a = after.pv ?? 0
   if (a + b < MIN_SAMPLE) return { verdict: '', summary: '' }
@@ -148,6 +149,25 @@ async function reviewOne(c: Change, ctx: any) {
     a = await visitMetrics(ctx, ch, pages, after.start, after.end + DAY)
     res = judge(b, a, ctx)
   }
+
+  // New content is also measured by discovery, even before it has enough clicks.
+  if (c.kind === 'article' || c.kind === 'landing' || c.target_queries || c.question_ids) {
+    const queries:any[]=[]
+    let targets:string[]=[];try{targets=JSON.parse(c.target_queries||'[]')}catch{}
+    for(const target of targets.slice(0,20)) {
+      let previous:number|null=null, current:number|null=null
+      if(ch.gsc_property)try{
+        const sum=async(w:{start:number;end:number})=>{let total=0;for(const page of pages.slice(0,20)){const rs=await query(ctx,ch.gsc_property!,{start:ymd(w.start),end:ymd(w.end),dimensions:['query'],page,query:target,rowLimit:10});total+=rs.reduce((n,r)=>n+r.impressions,0)}return total}
+        previous=await sum(before);current=await sum(after)
+      }catch(e:any){ctx.log(`Discovery query unavailable: ${e.message}`)}
+      queries.push({query:target,before:previous,after:current,started:previous===0&&current!==null&&current>0})
+    }
+    const questions=citationEvidence(ctx,c,pages,after.end+DAY-1)
+    const nq=queries.filter(q=>q.started).length, na=questions.filter(q=>q.started).length
+    const summary=L(ctx,`目标搜索词新增曝光 ${nq} 个；原来的 AI 问题开始引用 ${na} 个。未检测或读取失败的记为未知。`,`Target queries with first impressions: ${nq}; original AI questions starting to cite these pages: ${na}. Missing or failed observations remain unknown.`)
+    ctx.db.update('site_changes',c.id,{discovery:JSON.stringify({queries,questions,summary})})
+    if(nq||na)res={verdict:'better',summary:summary+L(ctx,' 这是开始被发现的信号，尚不代表点击或转化已经改善。',' This signals discovery, not yet improved clicks or conversions.')}
+  }
   if (!res.verdict) {
     ctx.db.update('site_changes', c.id, { status: 'no_data', before: b ? JSON.stringify(b) : '', after: a ? JSON.stringify(a) : '', summary: L(ctx, '改动前后这些页面的访问和搜索数据都太少，看不出效果', 'Too little visit and search data before and after the change to tell'), reviewed_at: now })
     return 'no_data'
@@ -163,6 +183,7 @@ export async function check(input: { id?: string }, ctx: any) {
   for (const [i, c] of due.entries()) {
     ctx.progress({ done: i, total: due.length, message: L(ctx, '复查：', 'Reviewing: ') + c.title })
     const v = await reviewOne(c, ctx)
+    finishGrowth(ctx,c,v,L(ctx,'这次未见改善：先复核搜索意图、收录和证据，再换一种改法；数据不足时先补观测。','No improvement shown: revisit intent, indexing and evidence, then try a different approach; collect observations first when data is insufficient.'))
     out[v] = (out[v] ?? 0) + 1
   }
   return { checked: due.length, ...out, waiting: all.length - due.length }

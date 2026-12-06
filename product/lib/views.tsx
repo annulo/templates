@@ -1,3 +1,4 @@
+import { WeeklyDraftSettings } from '../components/views/Plan'
 import GoogleSearch from '../components/views/GoogleSearch'
 import GoogleIndex from '../components/views/GoogleIndex'
 // 行业文件：产品运营有哪些页面、每个页面渲染什么、老链接怎么认、侧栏上额外的数字。
@@ -43,7 +44,9 @@ export const VIEWS: View[] = ['overview', 'plan', 'company', 'campaigns', 'conte
  * 关键词地图、外链从增长计划挪到「SEO 与关键词」；GA4 从谷歌排名挪到网站访问
  */
 export function redirectOf(p: Record<string, string>): Record<string, string> | null {
-  if (p.view === 'search' && ['keywords', 'links', 'seo', 'map', 'decay', 'review'].includes(p.tab)) return { ...p, view: 'keywords', tab: ['seo','map'].includes(p.tab) ? 'keywords' : p.tab }
+  if ((p.view === 'search' || p.view === 'keywords') && ['decay','review','meta','expand'].includes(p.tab)) return { ...p, view: 'plan', tab: p.tab === 'review' ? 'results' : '' }
+  if (p.view === 'plan' && p.tab === 'growth') return {...p, tab: ''}
+  if (p.view === 'search' && ['keywords', 'links', 'seo', 'map'].includes(p.tab)) return { ...p, view: 'keywords', tab: ['seo','map'].includes(p.tab) ? 'keywords' : p.tab }
   if (p.view === 'audit' && p.tab === 'index') return { ...p, view: 'indexing', tab: '' }
   if (p.view === 'reports') return { ...p, view: 'plan', tab: 'reports' }
   // SEO 规划（页面地图、页面机会）并进了关键词地图（campaigns 模块的 seomap.ts）
@@ -82,7 +85,8 @@ export function renderView(view: View, { ctx, params, setParam, bumpRev }: PageP
   const p = { ctx, params, setParam }
   switch (view) {
     case 'plan': return <PlanView {...p} tabs={[{ value: 'reports', label: tr('nav.reports'), render: () => <Reports {...p} embedded /> }]} />
-    case 'company': case 'settings': return <ProductFacts {...p} />
+    case 'company': return <ProductFacts {...p} />
+    case 'settings': return <div className="space-y-5"><WeeklyDraftSettings/><ProductFacts {...p}/></div>
     case 'campaigns': return <Campaigns {...p} />
     case 'inspiration': return <InspirationLibrary {...p} workspace="social" onChanged={bumpRev} />
     case 'content':

@@ -1,3 +1,4 @@
+import AddToWeek from "../AddToWeek";
 import { formatMetric as format, exportMetric, metricPath } from "../../lib/search-metrics";
 import { useEffect, useState } from "react";
 import { runLocal, isSite } from "../../lib/shuttle";
@@ -442,6 +443,7 @@ export default function GoogleSearch({
                                       {tr("console.filter")}
                                     </button>
                                   )}
+                                  {['query','page'].includes(tab) && <AddToWeek input={{channel_id:channel.id,...(tab==='query'?{query:r.query}:{page:r.page})}}/>}
                                 </td>
                                 {metrics.map((m) => (
                                   <td
