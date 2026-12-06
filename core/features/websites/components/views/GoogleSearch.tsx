@@ -1,3 +1,4 @@
+import { formatMetric as format, exportMetric, metricPath } from "../../lib/search-metrics";
 import { useEffect, useState } from "react";
 import { runLocal, isSite } from "../../lib/shuttle";
 import { tr } from "../../lib/i18n";
@@ -11,12 +12,6 @@ import type { Ctx } from "./types";
 const metrics = ["clicks", "impressions", "ctr", "position"];
 const colors = ["#2563eb", "#8b5cf6", "#0d9488", "#d97706"];
 const dimensions = ["query", "page", "country", "device", "date"];
-const format = (key: string, n: number) =>
-  key === "ctr"
-    ? (n * 100).toFixed(2) + "%"
-    : key === "position"
-      ? n.toFixed(1)
-      : n.toLocaleString();
 export default function GoogleSearch({
   ctx,
   params,
@@ -94,8 +89,8 @@ export default function GoogleSearch({
         );
         return [
           r[d],
-          ...metrics.map((m) => r[m]),
-          ...metrics.map((m) => previous?.[m] ?? 0),
+          ...metrics.map((m) => exportMetric(r[m])),
+          ...metrics.map((m) => exportMetric(previous?.[m])),
         ];
       }),
     ],
@@ -107,8 +102,8 @@ export default function GoogleSearch({
       ...Object.entries(filters).map(([k, v]) => [label(k), v]),
       ...metrics.map((m) => [
         tr("search." + m),
-        data?.totals[m],
-        data?.prev[m],
+        exportMetric(data?.totals[m]),
+        exportMetric(data?.prev[m]),
       ]),
       [tr("console.scope")],
     ],
@@ -289,13 +284,7 @@ export default function GoogleSearch({
                           ...daily.map((r: any) => r[m]),
                           ...(compare ? previous.map((r: any) => r[m]) : []),
                         );
-                        const path = (rs: any[]) =>
-                          rs
-                            .map(
-                              (r: any, i: number) =>
-                                `${i ? "L" : "M"}${(i * 1000) / Math.max(1, daily.length - 1)},${210 - (r[m] / max) * 200}`,
-                            )
-                            .join(" ");
+                        const path = (rs: any[]) => metricPath(rs, m, max);
                         return (
                           <g key={m}>
                             <path
@@ -351,7 +340,7 @@ export default function GoogleSearch({
                       .filter((m) => active.includes(m))
                       .map(
                         (m) =>
-                          `${tr("search." + m)} 0–${format(m, Math.max(0, ...daily.map((r: any) => r[m]), ...(compare ? previous.map((r: any) => r[m]) : [])))}`,
+                          `${tr("search." + m)} ${[...daily, ...(compare ? previous : [])].some((r: any) => r[m] != null) ? "0–" + format(m, Math.max(0, ...daily.map((r: any) => r[m] ?? 0), ...(compare ? previous.map((r: any) => r[m] ?? 0) : []))) : "—"}`,
                       )
                       .join(" / ")}
                   </p>
@@ -463,7 +452,7 @@ export default function GoogleSearch({
                                     {compare && (
                                       <div className="text-xs text-muted-foreground">
                                         {tr("console.previous")}:{" "}
-                                        {format(m, prev?.[m] ?? 0)}
+                                        {format(m, prev?.[m])}
                                       </div>
                                     )}
                                   </td>

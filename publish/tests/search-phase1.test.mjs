@@ -263,3 +263,32 @@ test("daily detail upserts full dimensional identity and removes stale/zero rows
   assert.equal(data.search_query_daily.length, 14);
   delete globalThis.__phaseQuery;
 });
+
+const metrics = await source("lib/search-metrics.ts");
+test("all five dimensions aggregate identical keys with weighted rank and calculated CTR", () => {
+  for (const dimension of ["query", "page", "country", "device", "date"]) {
+    const rows = metrics.dimensionRows([
+      {keys:["same"], clicks:0, impressions:1, position:28},
+      {keys:["same"], clicks:2, impressions:5, position:22},
+    ], dimension);
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0], {[dimension]:"same", clicks:2, impressions:6, ctr:2/6, position:23});
+  }
+});
+test("GSC query identities preserve simplified and traditional characters", () => {
+  assert.equal(metrics.dimensionRows(["10人圆桌尺寸", "10人圓桌尺寸"].map(q=>({keys:[q],clicks:0,impressions:1,position:5})), "query").length, 2);
+});
+test("missing data stays missing in cards, tables, exports and chart, while observed zero remains zero", () => {
+  const absent = metrics.aggregateMetrics([]);
+  for (const key of ["clicks", "impressions", "ctr", "position"]) {
+    assert.equal(absent[key], null);
+    assert.equal(metrics.formatMetric(key, absent[key]), "—");
+    assert.equal(metrics.exportMetric(absent[key]), "—");
+    assert.equal(metrics.formatMetric(key, undefined), "—");
+  }
+  const zero = metrics.aggregateMetrics([{keys:[],clicks:0,impressions:5,position:12}]);
+  assert.equal(metrics.formatMetric("ctr",zero.ctr), "0.00%");
+  assert.equal(metrics.exportMetric(zero.clicks), 0);
+  assert.deepEqual(metrics.aggregateMetrics([{keys:[],clicks:0,impressions:0,position:0}]), absent);
+  assert.equal(metrics.metricPath([{position:10},{position:null},{position:20}],"position",20), "M0,110  M1000,10");
+});

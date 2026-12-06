@@ -36,3 +36,7 @@
 `npm run check creator product trade`
 
 参考：[Google 查询 API](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)、[配额](https://developers.google.com/webmaster-tools/limits)。
+
+### 维度聚合与缺失值
+
+五个维度按 Google 返回的精确键聚合，点击和曝光求和，CTR 用总点击/总曝光，排名按曝光加权。简繁体搜索词、大小写不同的网址仍是不同键，不合并。界面、CSV、Excel 和网址抽屉使用同一聚合结果。无记录的指标返回 null，界面和导出显示「—」；有曝光但无点击则保留真实的 0 和 0%。缺失日期的趋势断开，不画成 0 或第 0 名。

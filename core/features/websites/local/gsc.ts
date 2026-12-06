@@ -1,3 +1,4 @@
+import { aggregateMetrics, dimensionRows } from '../lib/search-metrics'
 import { syncDetails, historyStart, allRows } from './_search_store'
 import { publishSearch, flushReports, metric, deliveryOrigin } from './_delivery_reports'
 import { L } from './_i18n'
@@ -109,14 +110,14 @@ export async function range(input: { channel_id: string; start: string; end: str
     Promise.all(dimensions.map(d => read({ start, end }, [d]))),
     Promise.all(dimensions.map(d => read(prev, [d]))),
   ])
-  const tables = Object.fromEntries(dimensions.map((d, i) => [d, currentTables[i].map(r => ({ [d]: r.keys[0], ...agg(r) }))]))
-  const previous_tables = Object.fromEntries(dimensions.map((d, i) => [d, previousTables[i].map(r => ({ [d]: r.keys[0], ...agg(r) }))]))
+  const tables = Object.fromEntries(dimensions.map((d, i) => [d, dimensionRows(currentTables[i], d)]))
+  const previous_tables = Object.fromEntries(dimensions.map((d, i) => [d, dimensionRows(previousTables[i], d)]))
   for (const [collection, from, to] of [[tables, start, end], [previous_tables, prev.start, prev.end]] as const) {
     const days = new Map(collection.date.map((r: any) => [r.date, r]))
     collection.date = []
-    for (let time = Date.parse(from); time <= Date.parse(to); time += DAY) collection.date.push(days.get(ymd(time)) || { date: ymd(time), ...agg() })
+    for (let time = Date.parse(from); time <= Date.parse(to); time += DAY) collection.date.push(days.get(ymd(time)) || { date: ymd(time), ...aggregateMetrics([]) })
   }
-  return { start, end, prev_start: prev.start, prev_end: prev.end, totals: agg(total[0]), prev: agg(previous[0]),
+  return { start, end, prev_start: prev.start, prev_end: prev.end, totals: aggregateMetrics(total), prev: aggregateMetrics(previous),
     pages: tables.page, daily: tables.date, tables, previous_tables,
     changes: allRows(ctx, 'site_changes', { channel_id: ch.id }).filter(r => r.live_at?.slice(0,10) >= start && r.live_at?.slice(0,10) <= end),
     truncated: [...currentTables, ...previousTables].some(rows => rows.length >= 25000),

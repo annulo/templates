@@ -1,3 +1,4 @@
+import { formatMetric, exportMetric } from "../lib/search-metrics";
 import { siteURL } from "../lib/format";
 import { useEffect, useState } from "react";
 import { runLocal, type Channel } from "../lib/shuttle";
@@ -123,10 +124,10 @@ export default function UrlDrawer({ channels }: { channels: Channel[] }) {
         ],
         ...queries.map((r: any) => [
           r.query,
-          r.clicks,
-          r.impressions,
-          r.ctr,
-          r.position,
+          exportMetric(r.clicks),
+          exportMetric(r.impressions),
+          exportMetric(r.ctr),
+          exportMetric(r.position),
         ]),
       ],
     };
@@ -225,7 +226,7 @@ export default function UrlDrawer({ channels }: { channels: Channel[] }) {
                       <tr key={r.query} className="border-b">
                         <td className="py-2">{r.query}</td>
                         <td>{r.clicks}</td>
-                        <td>{r.impressions}</td><td>{(r.ctr * 100).toFixed(2)}%</td><td>{r.position.toFixed(1)}</td>
+                        <td>{r.impressions}</td><td>{formatMetric("ctr", r.ctr)}</td><td>{formatMetric("position", r.position)}</td>
                       </tr>
                     ))}
                   </tbody>
