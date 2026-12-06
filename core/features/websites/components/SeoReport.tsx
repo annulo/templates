@@ -76,59 +76,6 @@ export default function SeoReport({ ctx, channel, onIssues, onRan }: { ctx: Ctx;
         </div>
       )}
 
-      {/* 谷歌收录 */}
-      <section className="space-y-3 rounded-xl border border-border bg-background p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">{tr('audit.r_index')}</h3>
-          {index && <span className="text-xs text-muted-foreground">{tr('audit.r_index_checked', { n: index.checked, total: index.pages })}</span>}
-        </div>
-        {!index ? (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">{data.channel.gsc ? tr('audit.r_index_pending') : tr('audit.r_index_none')}</p>
-            {!data.channel.gsc && (
-              <Button variant="outline" size="sm" onClick={() => ctx.go('search', { channel: channel.id })}>
-                {tr('audit.r_index_link')} <ArrowRight />
-              </Button>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-semibold tabular-nums">{num(indexed)}</span>
-              <span className="text-sm text-muted-foreground">{tr('audit.r_indexed_of', { n: index.checked })}</span>
-            </div>
-            {index.checked > 0 && (
-              <div className="flex h-2 overflow-hidden rounded-full bg-muted">
-                {STATES.map((s) => (index.by_state[s] ? <div key={s} className={STATE_COLOR[s]} style={{ width: `${((index.by_state[s] ?? 0) / index.checked) * 100}%` }} title={`${tr(`audit.ix_${s}`)} ${index.by_state[s]}`} /> : null))}
-              </div>
-            )}
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              {STATES.filter((s) => index.by_state[s]).map((s) => (
-                <span key={s} className="inline-flex items-center gap-1.5">
-                  <span className={cx('size-2 rounded-full', STATE_COLOR[s])} />
-                  {tr(`audit.ix_${s}`)} {index.by_state[s]}
-                </span>
-              ))}
-            </div>
-            {index.sitemaps.length > 0 && (
-              <div className="text-xs text-muted-foreground">
-                {index.sitemaps.map((m) => <div key={m.path}>{tr('audit.r_sitemap', { path: m.path.replace(/^https?:\/\/[^/]+/, ''), submitted: m.submitted, when: fmtTime(m.last_read) || '—' })}</div>)}
-              </div>
-            )}
-          </>
-        )}
-      </section>
-
-      {/* 搜索表现：最快见效的机会 */}
-      {search && (
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Tile label={tr('audit.r_clicks')} value={num(search.clicks)} sub={tr('audit.r_prev', { n: num(search.prev_clicks) })} />
-          <Tile label={tr('audit.r_impressions')} value={num(search.impressions)} sub={tr('audit.r_shown_pages', { n: search.pages_with_impressions })} />
-          <Tile label={tr('audit.r_striking')} value={search.striking_distance} sub={tr('audit.r_striking_hint')} onClick={() => ctx.go('search', { channel: channel.id })} />
-          <Tile label={tr('audit.r_low_ctr')} value={search.low_ctr} sub={tr('audit.r_low_ctr_hint')} onClick={() => ctx.go('search', { channel: channel.id })} />
-        </section>
-      )}
-
       {/* 全站建议：按影响排好 */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">

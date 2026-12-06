@@ -19,7 +19,7 @@ export const NAV: NavGroup[] = [
       { view: 'calendar', icon: CalendarDays },
     ],
   },
-  { group: 'g_site', sites: true, items: [{ view: 'site', icon: Activity }, { view: 'search', icon: Search }, { view: 'geo', icon: Radar }, { view: 'audit', icon: ShieldCheck }] },
+  { group: 'g_site', sites: true, items: [{ view: 'site', icon: Activity }, { view: 'search', icon: Search }, { view: 'indexing', icon: Search }, { view: 'keywords', icon: Search }, { view: 'geo', icon: Radar }, { view: 'audit', icon: ShieldCheck }] },
   { group: 'g_knowledge', items: [{ view: 'company', icon: UserRound }, { view: 'assets', icon: Images }] },
 ]
 

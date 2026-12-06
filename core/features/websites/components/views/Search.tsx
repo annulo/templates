@@ -165,7 +165,7 @@ export default function Search({ ctx, params, setParam, headerActions, extraTabs
   if (!channel)
     return (
       <div className="space-y-6">
-        <PageHeader title={tr('search.title')} />
+        <PageHeader title={tr('nav.keywords')} />
         <Notice>{tr('search.no_site')}</Notice>
       </div>
     )
@@ -176,18 +176,15 @@ export default function Search({ ctx, params, setParam, headerActions, extraTabs
     <div className="space-y-6">
       {headerActions && <div className="flex flex-wrap justify-between gap-3">{headerActions(channel)}</div>}
       <PageHeader
-        title={tr('search.title')}
+        title={tr('nav.keywords')}
         desc={tr('search.desc')}
         actions={
           <Segmented
             value={tab}
             onChange={(v) => setParam('tab', v)}
             options={[
-              { value: 'pages', label: tr('search.tab_pages') },
               { value: 'keywords', label: tr('search.tab_keywords') },
               ...extraTabs.map((t) => ({ value: t.value, label: t.label })),
-              { value: 'decay', label: declining ? tr('search.tab_decay_n', { n: declining }) : tr('search.tab_decay') },
-              { value: 'review', label: waiting ? tr('search.tab_review_waiting', { n: waiting }) : tr('search.tab_review') },
             ]}
           />
         }
@@ -251,7 +248,7 @@ export function CustomRange({ start, end, max, onApply }: { start: string; end: 
 }
 
 /** 还没关联属性：读 Google 账号下的属性，自动匹配或手动选 */
-function LinkProperty({ channel, onLinked }: { channel: Channel; onLinked: () => void }) {
+export function LinkProperty({ channel, onLinked }: { channel: Channel; onLinked: () => void }) {
   const [props, setProps] = useState<{ siteUrl: string; permissionLevel: string; google?: string }[] | null>(null)
   const [pick, setPick] = useState('')
   const [busy, setBusy] = useState(false)

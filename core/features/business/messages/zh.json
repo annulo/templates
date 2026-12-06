@@ -102,8 +102,8 @@
     "landing": "落地页",
     "landing_sub": "为一个目标单独做的网站页面，AI 直接改网站做出来",
     "s_content": "内容",
-    "s_traffic": "搜索与流量",
-    "s_health": "体检"
+    "s_traffic": "数据",
+    "s_health": "工具"
   },
   "ui": {
     "done": "已完成",

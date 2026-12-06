@@ -3,6 +3,16 @@ name: search-console
 description: 搜索表现和改站复查：独立站在 Google 搜索里的点击、曝光、排名（Search Console，本机函数 gsc.*，表 search_pages、search_daily），找出点击率偏低的页面改标题和描述、差一点上首页的页面补内容，有搜索需求没页面的词进选题；上线过的改动（体检修复、新文章、改标题）17 天后自动对比前后数据（review.*，表 site_changes）。用户说「GSC」「Search Console」「搜索表现」「点击率」「排名」「关键词」「改标题」「补内容」「改完有没有效果」「复查」「挖关键词」「长尾词」时用它。
 ---
 
+## 2026-12 数据页与收录变更（优先于下面旧工作流说明）
+
+- 数据入口是「Google 搜索」「Google 收录」；关键词/外链独立入口，增长计划暂不改。
+- 收录用 `indexqueue.run({channel_id?})` 每日独立队列、`indexqueue.inspect({channel_id,page})` 单页现查；有曝光不代表已收录，体检只读缓存，不重复报未收录问题。
+- `gsc.range` 支持 page/query/country/device AND 筛选，返回 tables/previous_tables；Google 匿名搜索词不返回，不能承诺全部搜索词。
+- 明细新表 `search_query_daily` 和检查点 `search_sync_days`，滚动 16 个月，首次历史逐日回填；每次检查趋势在 `index_runs`。
+- `audit.ignorePage({id,page,undo?})` 按页忽略；`audit.classifyPage({channel_id,page,type})` 保存无法由规则确定的页面类型。未知类型不要直接判严重 noindex。
+- 网址详情用 `url_detail.get({channel_id,page})`，搜索词另用带 page 的 `gsc.range`。页面提供 CSV（BOM）和 Excel 导出。
+- 完整字段、容量与配额见 `docs/search-data.md`、`docs/site-audit.md`。
+
 # 搜索表现（GSC）和改站复查
 
 页面：后台左侧「SEO 与关键词」，里面几个 tab：谷歌排名、关键词（按主题：一个主题一个页面，阶段、下一步）、流量下滑、效果追踪（外贸、产品运营还有外链）。GA4 访问数据在「网站访问」页的「GA4 访问数据」tab。
@@ -18,8 +28,8 @@ description: 搜索表现和改站复查：独立站在 Google 搜索里的点�
 
 ## 数据
 
-- `annulo run gsc.sync --input '{"channel_id":"…","manual":true}'`：拉最近 28 天（结束日是 3 天前，GSC 有延迟）和上一个 28 天的页面数据、曝光前 50 的页面的主要搜索词，写进 `search_pages`（每个渠道每个页面一行）；
-  同时按天拉最近 180 天写进 `search_daily`（每个渠道每天一行；已有的日期只更新最近 7 天，更早的留着当历史），
+- `annulo run gsc.sync --input '{"channel_id":"…","manual":true}'`：拉最近 28 天（结束日是 3 天前，GSC 有延迟）和上一个 28 天的页面数据、页面的主要搜索词，写进 `search_pages`（每个渠道每个页面一行）；
+  同时按天拉最近 16 个月写进 `search_daily`（每个渠道每天一行；已有的日期只更新最近 7 天，更早的留着当历史），
   并把「有搜索需求、没有页面」的词加进选题（见下面）。返回里的 `new_topics` 是这次新加了几个选题。
   定时任务每天跑一次（`schedules/gsc.sync.json`）；不带 `manual` 时没连 Google 会安静地跳过。
 - `annulo run gsc.summary --input '{}'`：项目近 28 天点击、曝光、点击率、平均排名（按曝光加权）和上一周期（全站原始口径）。

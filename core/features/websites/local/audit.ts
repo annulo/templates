@@ -1,3 +1,4 @@
+import { allRows } from './_search_store'
 // 站点体检（本机函数，Shuttle 在用户电脑上执行，不经过模型）。
 //
 //   audit.run({ channel_id?, max?, dry? })  抓取渠道站点 → 按清单检查 → 打分 → 写 audit_runs，合并 site_issues
@@ -24,7 +25,7 @@ import { indexChecks, type IndexSummary } from './_audit_index'
 export const remote = ['run', 'publish']
 
 type Channel = { id: string; name: string; type: string; project_id?: string; site_id?: string; preview_url?: string; live_url?: string; gsc_property?: string; gsc_link_disabled?: boolean }
-type Issue = { id: string; channel_id: string; check: string; status: string; title?: string; pages?: string }
+type Issue = { ignored_pages?: string; id: string; channel_id: string; check: string; status: string; title?: string; pages?: string }
 
 type Page = {
   url: string
@@ -396,6 +397,20 @@ function robotsAccess(text: string, ua: string): 'allowed' | 'partial' | 'blocke
 
 type Found = { check: string; severity: 'high' | 'medium' | 'low'; title: string; detail: string; pages: string[] }
 
+/** Deterministic classification; unknown is explicitly left for an assistant to classify later. */
+export function pageType(url: string, title = ''): string {
+  const u = new URL(url), path = decodeURIComponent(u.pathname).toLowerCase()
+  if (/\/(thank[-_]?you|thanks|privacy|terms|search|login|sign[-_]?in|cart|checkout)(\/|$)/.test(path) || /\/(tag|tags)\/.*\/page\//.test(path) || /^(thank you|privacy policy|terms of|login|shopping cart)/i.test(title)) return 'utility'
+  if (path === '/' || /^\/[a-z]{2}(?:-[a-z]{2})?\/?$/.test(path)) return 'home'
+  for (const [kind, pattern] of [['product', /\/(products?|shop)\//], ['solution', /\/solutions?\//], ['article', /\/(blog|articles?|news|guides?)\//], ['category', /\/(category|categories|collections?)\//]] as const) if (pattern.test(path)) return kind
+  return 'unknown'
+}
+export function noindexSeverity(type: string, inSitemap: boolean, exposed: boolean): 'high' | 'medium' | null {
+  if (inSitemap || exposed) return 'high'
+  if (type === 'utility') return null
+  return ['home', 'product', 'solution', 'article', 'category'].includes(type) ? 'high' : 'medium'
+}
+
 /** 检查清单：每项的严重程度固定 */
 /** 一段文字切成词（英文按单词，中文按字）：找模板文字用 */
 const tokensOf = (t: string) => (/[\u4e00-\u9fff]/.test(t) ? t.replace(/\s+/g, '').split('') : t.toLowerCase().match(/[a-z0-9\u00c0-\u024f]+/g) ?? [])
@@ -547,10 +562,17 @@ function checks(site: Awaited<ReturnType<typeof crawl>>, preview: boolean, ctx: 
   add('http_error', 'high', en ? "Pages don't load" : '页面打不开', broken, en ? `${list(broken)} don't load (${broken.map((p) => p.error ? 'request failed' : p.status).slice(0, 3).join(', ')}). Broken links lower how search engines rate the whole site.` : `${list(broken)} 打不开（${broken.map((p) => p.error ? '请求失败' : p.status).slice(0, 3).join('、')}），搜索引擎抓到坏链会降低对全站的评价。`)
   if (!preview) {
     const ni = html.filter((p) => /noindex/i.test(p.robots))
-    add('noindex', 'high', en ? 'Pages blocked from indexing' : '页面禁止收录', ni, en ? `${list(ni)} set noindex and won't appear in search results.` : `${list(ni)} 设了 noindex，不会出现在搜索结果里。`)
+    for (const severity of ['high', 'medium'] as const) {
+      const affected = ni.filter(p => {
+        const evidence = ctx.pageEvidence?.get(p.url)
+        const type = evidence?.type_source === 'assistant' ? evidence.page_type : pageType(p.url, p.title)
+        return noindexSeverity(type, site.sitemap_urls.includes(p.url) || !!evidence?.in_sitemap, !!evidence?.ever_impressions) === severity
+      })
+      add(severity === 'high' ? 'noindex' : 'noindex_review', severity, en ? 'Pages blocked from indexing' : '页面禁止收录', affected, en ? 'Check whether these pages should appear in Google. Unknown page types need review.' : '请确认这些页面是否应该出现在 Google；未识别的页面类型需进一步判断。')
+    }
   }
   const noTitle = html.filter((p) => !p.title)
-  add('title_missing', 'high', en ? 'Missing page title' : '缺少页面标题', noTitle, en ? `${list(noTitle)} have no title; set it with the page's metadata.title.` : `${list(noTitle)} 没有标题，用页面的 metadata.title 设置。`)
+  add('title_missing', 'medium', en ? 'Missing page title' : '缺少页面标题', noTitle, en ? `${list(noTitle)} have no title; set it with the page's metadata.title.` : `${list(noTitle)} 没有标题，用页面的 metadata.title 设置。`)
 
   const slow = html.filter((p) => p.ttfb_ms > 3000 || p.load_ms > 8000 || p.truncated)
   add('slow_page', 'medium', en ? 'Slow pages' : '页面加载过慢', slow, en ? `Slow pages hurt rankings and bounce rate: ${slow.slice(0, 3).map((p) => `${pathOf(p.url)} ${p.truncated ? "didn't finish loading" : `first byte ${(p.ttfb_ms / 1000).toFixed(1)}s, load ${(p.load_ms / 1000).toFixed(1)}s`}`).join('; ')}.` : `页面太慢，影响排名和跳出率：${slow.slice(0, 3).map((p) => `${pathOf(p.url)} ${p.truncated ? '没加载完' : `首字节 ${(p.ttfb_ms / 1000).toFixed(1)} 秒、加载 ${(p.load_ms / 1000).toFixed(1)} 秒`}`).join('；')}。`)
@@ -759,7 +781,7 @@ function score(found: Found[], total: number) {
 
 /** 检查项归成四类，报告里分开打分：技术（能不能打开、抓取、收录）、页面（标题描述这些）、内容（够不够、重不重、有没有链接）、AI 可读 */
 export const CATEGORY: Record<string, 'tech' | 'page' | 'content' | 'ai'> = {
-  http_error: 'tech', noindex: 'tech', slow_page: 'tech', viewport: 'tech', robots: 'tech', sitemap: 'tech', canonical: 'tech', canonical_home: 'tech', canonical_other: 'tech',
+  http_error: 'tech', noindex: 'tech', noindex_review: 'tech', slow_page: 'tech', viewport: 'tech', robots: 'tech', sitemap: 'tech', canonical: 'tech', canonical_home: 'tech', canonical_other: 'tech',
   broken_links: 'tech', redirect_links: 'tech', sitemap_bad: 'tech', missing_from_sitemap: 'tech', mixed_content: 'tech', hreflang: 'tech',
   other_domain_links: 'tech', schema_domain: 'tech', image_size: 'tech', image_many: 'tech',
   index_crawled: 'tech', index_discovered: 'tech', index_unknown: 'tech', index_canonical: 'tech', index_excluded: 'tech', sitemap_unsubmitted: 'tech', sitemap_errors: 'tech',
@@ -859,6 +881,18 @@ async function runOne(input: { channel_id?: string; max?: number; dry?: boolean 
   ctx.progress({ done: 0, message: L(ctx, `开始体检 ${t.url}${t.preview ? '（还没发布，用预览地址）' : ''}`, `Auditing ${t.url}${t.preview ? " (not published yet, using the preview URL)" : ''}`) })
   const site = await crawl(t.url, Math.min(Math.max(input.max ?? FULL_MAX, 1), 500), ctx, await ownHosts(ch, ctx))
   const ran: string[] = []
+  const evidence = allRows(ctx, 'index_status', { channel_id: ch.id })
+  ctx.pageEvidence = new Map(evidence.map((r: any) => [r.page, r]))
+  for (const r of allRows(ctx, 'search_pages', { channel_id: ch.id })) if (r.impressions > 0) ctx.pageEvidence.set(r.page, { ...ctx.pageEvidence.get(r.page), ever_impressions: true })
+  for (const p of site.pages) {
+    const old = ctx.pageEvidence.get(p.url)
+    const type = old?.type_source === 'assistant' ? old.page_type : pageType(p.url, p.title)
+    const body = { ever_impressions: !!old?.ever_impressions, channel_id: ch.id, page: p.url, page_type: type, type_source: old?.type_source === 'assistant' ? 'assistant' : 'rule', needs_classification: type === 'unknown' }
+    if (!input.dry) {
+      if (old?.id) ctx.db.update('index_status', old.id, body)
+      else ctx.db.insert('index_status', body)
+    }
+  }
   const found = checks(site, t.preview, ctx, ran)
   const passed = passedOf(ran, found, ctx) // 关键词、收录检查不算在里面
   // 关键词的目标页面有没有用上这个词、几个页面抢一个词（_audit_keywords.ts）；出错不影响体检
@@ -904,9 +938,10 @@ async function runOne(input: { channel_id?: string; max?: number; dry?: boolean 
   const now = new Date().toISOString()
   for (const f of found) {
     const old = existing.find((e) => e.check === f.check)
-    const body = { channel_id: ch.id, run_id: run.id, check: f.check, severity: f.severity, title: f.title, detail: f.detail, pages: JSON.stringify(f.pages), updated_at: now }
+    const ignored = old?.ignored_pages ? JSON.parse(old.ignored_pages) : old?.status === 'ignored' ? JSON.parse(old.pages || '[]') : []
+    const body = { ignored_pages: JSON.stringify(ignored), channel_id: ch.id, run_id: run.id, check: f.check, severity: f.severity, title: f.title, detail: f.detail, pages: JSON.stringify(f.pages), updated_at: now }
     if (!old) ctx.db.insert('site_issues', { ...body, status: 'open' })
-    else ctx.db.update('site_issues', old.id, { ...body, status: old.status === 'fixed' ? 'open' : old.status })
+    else ctx.db.update('site_issues', old.id, { ...body, status: old.status === 'fixed' || (old.status === 'ignored' && f.pages.some(p => !ignored.includes(p))) ? 'open' : old.status })
   }
   // 这次没查收录（没关联 Search Console、读失败、预览地址）：收录的问题不知道修没修好，原样留着
   const unknown = index ? [] : INDEX_CHECKS
@@ -967,7 +1002,7 @@ export function report(input: { channel_id: string }, ctx: any) {
       return fb
     }
   }
-  const issues: any[] = (ctx.db.query('site_issues', { where: { channel_id: ch.id }, limit: 500 }).list as any[]).filter((i) => i.status === 'open' || i.status === 'fixing')
+  const issues: any[] = (ctx.db.query('site_issues', { where: { channel_id: ch.id }, limit: 500 }).list as any[]).filter((i) => !i.check.startsWith('index_') && (i.status === 'open' || i.status === 'fixing'))
   const total = Math.max(1, Number(run.pages_checked) || 1)
   const w = { high: 12, medium: 5, low: 2 } as Record<string, number>
   const impact = (i: any) => {
@@ -1123,4 +1158,23 @@ export function saveFindings(input: { channel_id: string; findings: Finding[] },
       resolved++
     }
   return { saved: list.length, resolved }
+}
+
+/** Ignore/restore one URL for one check; never suppress future URLs of that check. */
+export function ignorePage(input: { id: string; page: string; undo?: boolean }, ctx: any) {
+  const issue = ctx.db.get('site_issues', input.id)
+  if (!issue) throw new Error(L(ctx, '找不到问题', 'Issue not found'))
+  const pages: string[] = JSON.parse(issue.pages || '[]')
+  if (!pages.includes(input.page)) throw new Error(L(ctx, '网址不在这个问题里', 'URL is not part of this issue'))
+  const ignored = new Set<string>(JSON.parse(issue.ignored_pages || (issue.status === 'ignored' ? issue.pages : '[]')))
+  if (input.undo) ignored.delete(input.page); else ignored.add(input.page)
+  ctx.db.update('site_issues', issue.id, { ignored_pages: JSON.stringify([...ignored]), status: pages.every(p => ignored.has(p)) ? 'ignored' : issue.status === 'ignored' ? 'open' : issue.status })
+  return { ignored: [...ignored] }
+}
+export function classifyPage(input: { channel_id: string; page: string; type: string }, ctx: any) {
+  if (!['home', 'product', 'solution', 'article', 'category', 'utility', 'unknown'].includes(input.type)) throw new Error('Invalid page type')
+  const row = ctx.db.query('index_status', { where: { channel_id: input.channel_id, page: input.page }, limit: 1 }).list[0]
+  if (!row) throw new Error(L(ctx, '找不到页面', 'Page not found'))
+  ctx.db.update('index_status', row.id, { page_type: input.type, type_source: 'assistant', needs_classification: input.type === 'unknown' })
+  return { ok: true }
 }

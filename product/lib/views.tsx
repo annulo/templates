@@ -1,3 +1,5 @@
+import GoogleSearch from '../components/views/GoogleSearch'
+import GoogleIndex from '../components/views/GoogleIndex'
 // 行业文件：产品运营有哪些页面、每个页面渲染什么、老链接怎么认、侧栏上额外的数字。
 // 外壳（pages/Index.tsx，外贸和产品运营共用的 business 模块）读它；左侧导航怎么分组在 lib/edition.ts。
 import { useEffect, useState, type ReactNode } from 'react'
@@ -33,7 +35,7 @@ import type { Ctx, View } from '../components/views/types'
 export const NAV_COLLAPSED = 'annulo:product-nav-collapsed'
 
 /** 地址栏 view= 认的页面；别的都当总览 */
-export const VIEWS: View[] = ['overview', 'plan', 'company', 'campaigns', 'content', 'website-content', 'landing', 'social-content', 'inspiration', 'social-metrics', 'calendar', 'assets', 'search', 'geo', 'audit', 'social', 'channels', 'site', 'competitors', 'help', 'assistant', 'settings']
+export const VIEWS: View[] = ['overview', 'plan', 'company', 'campaigns', 'content', 'website-content', 'landing', 'social-content', 'inspiration', 'social-metrics', 'calendar', 'assets', 'indexing', 'keywords', 'search', 'geo', 'audit', 'social', 'channels', 'site', 'competitors', 'help', 'assistant', 'settings']
 
 /**
  * 并掉的老页面换成现在的位置（外壳打开地址、跳转时都过一遍）：
@@ -41,6 +43,8 @@ export const VIEWS: View[] = ['overview', 'plan', 'company', 'campaigns', 'conte
  * 关键词地图、外链从增长计划挪到「SEO 与关键词」；GA4 从谷歌排名挪到网站访问
  */
 export function redirectOf(p: Record<string, string>): Record<string, string> | null {
+  if (p.view === 'search' && ['keywords', 'links', 'seo', 'map', 'decay', 'review'].includes(p.tab)) return { ...p, view: 'keywords', tab: ['seo','map'].includes(p.tab) ? 'keywords' : p.tab }
+  if (p.view === 'audit' && p.tab === 'index') return { ...p, view: 'indexing', tab: '' }
   if (p.view === 'reports') return { ...p, view: 'plan', tab: 'reports' }
   // SEO 规划（页面地图、页面机会）并进了关键词地图（campaigns 模块的 seomap.ts）
   if (p.view === 'opportunities' || (p.view === 'search' && (p.tab === 'seo' || p.tab === 'map'))) return { ...p, view: 'search', tab: 'keywords', seo_tab: '' }
@@ -92,8 +96,10 @@ export function renderView(view: View, { ctx, params, setParam, bumpRev }: PageP
     // 老的「自媒体数据与复盘」并进了账号页的「数据」（复盘在自媒体内容的「待复盘」），旧链接打开账号数据
     case 'social': case 'social-metrics': return <SocialAccounts ctx={ctx} params={view === 'social-metrics' ? { ...params, section: 'data' } : params} setParam={setParam} />
     case 'channels': return <Channels ctx={ctx} current={params.channel || ''} setCurrent={(v) => setParam('channel', v)} />
-    case 'search':
-      return <Search {...p}
+    case 'search': return <GoogleSearch {...p} />
+    case 'indexing': return <GoogleIndex {...p} />
+    case 'keywords':
+      return <Search {...p} params={{...params, tab: params.tab || 'keywords'}}
         // 关键词和外贸一个样；产品运营多两件事：读之前把导入的 SEO 页面地图、研究出的页面机会并进关键词表，卡片上能「创建运营主题」
         keywords={seoKeywords(ctx)}
         extraTabs={[

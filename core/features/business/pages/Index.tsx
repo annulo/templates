@@ -1,3 +1,4 @@
+import UrlDrawer from '../components/UrlDrawer'
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Share2, CircleHelp, SlidersHorizontal, BarChart3, Menu, X, Sparkles, ChevronDown, LayoutDashboard } from 'lucide-react'
 import Wizard from '../components/wizard/Wizard'
@@ -503,6 +504,7 @@ export default function Index() {
         </div>
       </section>
       {/* 后台发布的进度（内容中心「发布」放进后台排队）：切到别的页面也一直在 */}
+      <UrlDrawer channels={channels} />
       <PublishProgress onOpen={(id) => go('content', { article: id })} />
     </main>
   )

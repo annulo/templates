@@ -1,3 +1,6 @@
+import GoogleSearch from '../components/views/GoogleSearch'
+import GoogleIndex from '../components/views/GoogleIndex'
+import UrlDrawer from '../components/UrlDrawer'
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Share2, CircleHelp, SlidersHorizontal, BarChart3, Menu, X, Sparkles } from 'lucide-react'
 import Wizard from '../components/wizard/Wizard'
@@ -127,7 +130,7 @@ export default function Index() {
   }, [])
   useEffect(loadProfileRow, [loadProfileRow])
 
-  const view: View = (['overview', 'reports', 'company', 'content', 'calendar', 'assets', 'social', 'channels', 'site', 'search', 'geo', 'audit', 'settings', 'help', 'assistant'] as View[]).includes(params.view as View) ? (params.view as View) : 'overview'
+  const view: View = (['overview', 'reports', 'company', 'content', 'calendar', 'assets', 'social', 'channels', 'site', 'indexing', 'keywords', 'search', 'geo', 'audit', 'settings', 'help', 'assistant'] as View[]).includes(params.view as View) ? (params.view as View) : 'overview'
 
   const loadChannels = useCallback(() => {
     listChannels()
@@ -339,8 +342,12 @@ export default function Index() {
             <Social ctx={ctx} params={params} setParam={setParam} />
           ) : view === 'site' ? (
             <SiteVisits ctx={ctx} params={params} setParam={setParam} />
-          ) : view === 'search' ? (
-            <Search ctx={ctx} params={params} setParam={setParam} />
+          ) : view === 'indexing' ? (
+            <GoogleIndex ctx={ctx} params={params} setParam={setParam} />
+          ) : view === 'search' && !params.tab ? (
+            <GoogleSearch ctx={ctx} params={params} setParam={setParam} />
+          ) : view === 'keywords' || view === 'search' ? (
+            <Search ctx={ctx} params={{...params, tab: params.tab || 'keywords'}} setParam={setParam} />
           ) : view === 'geo' ? (
             <Geo ctx={ctx} params={params} setParam={setParam} />
           ) : view === 'audit' ? (
@@ -360,6 +367,7 @@ export default function Index() {
         </div>
       </section>
       {/* 后台发布的进度（内容中心「发布」放进后台排队）：切到别的页面也一直在 */}
+      <UrlDrawer channels={channels} />
       <PublishProgress onOpen={(id) => go('content', { article: id })} />
     </main>
   )

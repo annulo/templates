@@ -1,0 +1,29 @@
+{
+  "name": "收录检查历史",
+  "json_schema": {
+    "type": "object",
+    "properties": {
+      "channel_id": {
+        "type": "string"
+      },
+      "checked_at": {
+        "type": "string"
+      },
+      "indexed": {
+        "type": "number"
+      },
+      "not_indexed": {
+        "type": "number"
+      },
+      "unknown": {
+        "type": "number"
+      },
+      "checked": {
+        "type": "number"
+      },
+      "failed": {
+        "type": "number"
+      }
+    }
+  }
+}
