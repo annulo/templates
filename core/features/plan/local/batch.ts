@@ -32,15 +32,18 @@ export function save(input:{id?:string;kind:string;summary:string;rows:{id:strin
 export function select(input:{id:string;ids:string[]},ctx:any){
   const b=ctx.db.get('growth_batches',input.id);if(!b||!['draft','selected','preview','history'].includes(b.status))throw Error('Draft not found')
   const valid=new Set(parse<string[]>(b.item_ids,[]));if(input.ids.some(id=>!valid.has(id)))throw Error('Invalid selection')
-  ctx.db.update('growth_batches',b.id,{selected_ids:JSON.stringify([...new Set(input.ids)]),status:'selected',preview_url:'',updated_at:iso()})
+  // 审草稿和预览是一步：草稿写完就整批推到预览站，用户对着对照表和预览勾选。已有预览时勾选不清掉它（没勾的在发布前由助手撤回）
+  const previewed=b.status==='preview'&&!!b.preview_url
+  ctx.db.update('growth_batches',b.id,{selected_ids:JSON.stringify([...new Set(input.ids)]),status:previewed?'preview':'selected',preview_url:previewed?b.preview_url:'',updated_at:iso()})
   return {chat_id:b.chat_id,selected:input.ids.length}
 }
 export function preview(input:{id:string;url:string},ctx:any){
   const b=ctx.db.get('growth_batches',input.id)
-  if(!b||String(ctx.chat_id)!==b.chat_id||!parse<string[]>(b.selected_ids,[]).length)throw Error('Select rows and continue the original conversation first')
+  // 草稿存完就整批做预览（不等勾选）；只能在写草稿的那段对话里登记
+  if(!b||String(ctx.chat_id)!==b.chat_id)throw Error('Continue the original conversation first')
   if(!/^https?:\/\//.test(input.url))throw Error('A working preview URL is required')
   ctx.db.update('growth_batches',b.id,{preview_url:input.url,status:'preview',updated_at:iso()})
-  return {preview_url:input.url,next:L(ctx,'请用户在本对话确认预览后再发布正式站。','Ask the user to approve the preview in this conversation before publishing.')}
+  return {preview_url:input.url,next:L(ctx,'请用户到增长计划页对照草稿和预览勾选要上线的，再回本对话确认发布；没勾的发布前撤回。','Ask the user to review the draft and preview together on the growth plan page, select what goes live, then confirm publishing in this conversation; revert unselected rows before publishing.')}
 }
 /** Called by the same conversation only AFTER explicit approval and production publishing. */
 export async function verifyLive(input:{id:string;checks:{item_id:string;url:string;contains:string[]}[]},ctx:any){

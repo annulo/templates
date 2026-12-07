@@ -256,8 +256,8 @@
     "focus_conversion": "先做转化",
     "checkpoint_auto": "第 30 / 60 / 90 天自动复盘，按数据调整目标和侧重。",
     "reset_goal": "重新定目标",
-    "preview_first": "勾选只选择草稿。先看预览，再在原对话确认正式发布。",
-    "continue_preview": "继续对话，制作预览",
+    "preview_first": "这批改动已经推到预览站：对照表和预览一起看，勾选要上线的，再到原对话确认发布（没勾的不会上线）。",
+    "continue_preview": "勾选好了（{n} 条），去对话确认发布",
     "select": "选择",
     "before": "现在的内容",
     "after": "建议改成",
@@ -269,6 +269,8 @@
     "open_article": "去内容中心",
     "open_landing": "继续做落地页",
     "content_choice": "选择下面的文章或落地页，沿用内容中心的预览和发布流程。",
-    "open_corrections": "去纠正"
+    "open_corrections": "去纠正",
+    "preview_pending": "预览还在做，做好后这里会出现预览链接；也可以打开原对话看进度。",
+    "preview_link": "打开预览站"
   }
 }

@@ -256,8 +256,8 @@
     "focus_conversion": "Improve conversion first",
     "checkpoint_auto": "Automatic reviews on days 30 / 60 / 90 adjust goals and focus from evidence.",
     "reset_goal": "Reset goal",
-    "preview_first": "Selection only chooses drafts. Review the preview, then approve production publishing in the original conversation.",
-    "continue_preview": "Continue chat to build preview",
+    "preview_first": "These changes are already on the preview site: review the table and the preview together, select what goes live, then confirm publishing in the original conversation (unselected rows stay off).",
+    "continue_preview": "Selected ({n}) — confirm publishing in chat",
     "select": "Select",
     "before": "Current content",
     "after": "Proposed content",
@@ -269,6 +269,8 @@
     "open_article": "Open content",
     "open_landing": "Continue landing page",
     "content_choice": "Choose an article or landing page below, then use its preview and publication workflow.",
-    "open_corrections": "Open correction"
+    "open_corrections": "Open correction",
+    "preview_pending": "The preview is still being made; its link appears here when ready, or open the original conversation to follow along.",
+    "preview_link": "Open preview site"
   }
 }
