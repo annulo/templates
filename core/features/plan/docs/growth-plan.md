@@ -32,7 +32,7 @@
 
 ## 定时链和 API 80
 
-`weekly.prepare` 每天 07:30 被唤起，仅本地周一执行（手动传 manual 可重跑）：audit.run → decay.scan → keywords.refresh → geo.check → growth.scan → choose。逐项完成后再标准备成功；失败不设 ready/draft_at。无可起草事项不设置到期时间。旧四个 schedule 在带 plan 的模板里只返回由 weekly.prepare 管理；creator 仍执行原函数。每日 GSC、收录队列不变。
+`weekly.prepare` 每天 07:30 被唤起，本周还没准备成功才执行（周一没开电脑，之后第一次打开时补；失败的第二天再试；手动传 manual 可重跑）：audit.run → decay.scan → keywords.refresh → geo.check → growth.scan → choose。逐项完成后再标准备成功；失败不设 ready/draft_at。无可起草事项不设置到期时间。旧四个 schedule 在带 plan 的模板里只返回由 weekly.prepare 管理；creator 仍执行原函数。每日 GSC、收录队列不变。
 
 `weekly-draft` 默认 off:true，due growth_preparations.draft_at，where draft_status=ready，input.id=$id。只生成同类对照稿/简报（通常 1–3 批任务），不改站。页面和设置读 ctx.agent.current 展示当前模型，按任务量说明花费，不编价格；用户从原生定时设置显式开启。数据准备不调用助手；零事项不开对话。
 
