@@ -11,7 +11,7 @@ const now=()=>new Date().toISOString()
 /** Daily trigger, local Monday gate; retry incomplete steps rather than overlap weekly scanners. */
 export async function prepare(input:{manual?:boolean},ctx:any){
   for(const row of all(ctx,'growth_preparations').filter(r=>r.week!==weekOf()&&r.draft_status==='ready'))ctx.db.update('growth_preparations',row.id,{draft_status:'expired',draft_at:''})
-  if(!input.manual&&new Date().getDay()!==1)return {skipped:'Not Monday'}
+  // 每天 07:30 都会叫一次，本周还没准备好才跑：周一电脑没开，周二打开 Annulo 时补上；准备失败的第二天自动再试
   const week=weekOf(),previous=all(ctx,'growth_preparations').find(r=>r.week===week)
   if(previous?.status==='ready'&&!input.manual)return {skipped:'Already prepared'}
   if(previous?.status==='running'&&Date.now()-Date.parse(previous.started_at)<6*3600000)return {skipped:'Already running'}
