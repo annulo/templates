@@ -91,9 +91,11 @@ export function signals(ctx: any): Item[] {
       content(g.channel_id,q?.theme||q?.cluster||g.question,evidence('geo_question',{...g,id:g.question_id||g.id},g.question),{question_ids:[g.question_id].filter(Boolean)})
     }
   }
-  for(const c of all(ctx,'competitor_pages').filter(c=>c.is_new&&!c.topic_id))content(c.channel_id||'',c.title||c.url,evidence('competitor_page',c,c.url))
+  // 竞品新页面只收判断为高相关、要跟的（competitors.judge）；没判断、改版批量、已覆盖的不进
+  for(const c of all(ctx,'competitor_pages').filter(c=>c.is_new&&!c.topic_id&&!c.removed_at&&!c.burst&&c.relevance==='high'&&['new','improve'].includes(c.follow)))content(c.channel_id||'',c.title||c.url,evidence('competitor_page',c,`${c.title||c.url}${c.value_reason?' · '+c.value_reason:''}${c.demand?' · '+L(ctx,`我们相关搜索曝光 ${c.demand}`,`our related impressions ${c.demand}`):''}`))
   for(const g of groups.values()) add({...g,evidence:g.evidence.filter((e:any,i:number,a:any[])=>a.findIndex(x=>x.type===e.type&&x.id===e.id)===i),why:L(ctx,`${g.evidence.length} 条相关证据；按搜索意图推荐文章或落地页`,`${g.evidence.length} supporting signals; recommend an article or landing page based on intent`)})
-  for(const c of all(ctx,'site_changes').filter(c=>!c.growth_item_id&&(c.status==='no_data'||c.status==='reviewed'&&c.verdict!=='better'))) add({key:`retry:${c.id}`,kind:'retry',channel_id:c.channel_id,page:parse<string[]>(c.pages,[])[0]||'',ref_id:c.ref_id,ref_table:c.ref_table,change_id:c.id,title:c.title,why:c.summary,retry_note:L(ctx,'换一种改法：先复核意图、收录与证据，不重复原方案。','Try a different approach: revisit intent, indexing and evidence instead of repeating the previous change.'),evidence:[evidence('change',c,c.title)]})
+  // 换一种改法只给会影响点击的改动（标题描述、补内容、刷新），而且真有数据、没变好；体检修复、文章、落地页和没数据的不算
+  for(const c of all(ctx,'site_changes').filter(c=>!c.growth_item_id&&c.status==='reviewed'&&['flat','worse'].includes(c.verdict)&&['search_meta','search_content','decay','refresh'].includes(c.kind))) add({key:`retry:${c.id}`,kind:'retry',channel_id:c.channel_id,page:parse<string[]>(c.pages,[])[0]||'',ref_id:c.ref_id,ref_table:c.ref_table,change_id:c.id,title:c.title,why:c.summary,retry_note:L(ctx,'换一种改法：先复核意图、收录与证据，不重复原方案。','Try a different approach: revisit intent, indexing and evidence instead of repeating the previous change.'),evidence:[evidence('change',c,c.title)]})
   const unique=new Map<string,Item>();for(const item of out){const old=unique.get(item.key);if(old){old.evidence.push(...item.evidence);old.why=[old.why,item.why].filter(Boolean).join(' · ')}else unique.set(item.key,item)}
   return [...unique.values()].sort((a,b)=>compare(a,b,plan(ctx)?.focus))
 }
@@ -112,6 +114,8 @@ export function scan(_: {},ctx:any) {
   for(const r of old){
     if(['leads_high','leads_stale'].includes(r.kind)){ctx.db.update('growth_items',r.id,{status:'dismissed',active_signal:false,week:''});continue}
     if(!keys.has(r.key)&&!kept.has(r.id)&&!r.legacy_id&&!r.manual&&r.active_signal!==false)ctx.db.update('growth_items',r.id,{active_signal:false})
+    // 信号没了、还没开始做的（没草稿、没对话）：移出本周，不占名额（比如竞品页判断为不值得跟、旧的「换一种改法」）
+    if(!keys.has(r.key)&&!kept.has(r.id)&&!r.legacy_id&&!r.manual&&pending(r)&&r.week&&!r.batch_id&&!r.chat_id)ctx.db.update('growth_items',r.id,{week:''})
     if(r.kind==='brand'&&r.ref_table==='geo_corrections'){const qid=parse<string[]>(r.question_ids,[])[0];const cs=all(ctx,'geo_corrections').filter(c=>c.channel_id===r.channel_id&&c.question_id===qid&&c.status!=='dismissed');const next=!cs.length?null:cs.every(c=>c.status==='corrected')?'done':cs.some(c=>['open','still_wrong'].includes(c.status))?(r.status==='waiting'||r.status==='done'?'pending':null):'waiting';if(next&&next!==r.status)ctx.db.update('growth_items',r.id,{status:next,...(next==='done'?{resolved_at:now()}:{}),...(next==='pending'?{retry_note:L(ctx,'下一轮 AI 还是说错，换一种改法：把正确说法写进更多页面或第三方资料。','The AI still has it wrong; try another fix: state the fact on more pages or third-party listings.')}:{})});continue}
     if(r.status==='waiting'&&r.change_id){const c=ctx.db.get('site_changes',r.change_id);if(c&&['reviewed','no_data'].includes(c.status))ctx.db.update('growth_items',r.id,{status:c.verdict==='better'?'done':'pending',week:c.verdict==='better'?r.week:'',batch_id:c.verdict==='better'?r.batch_id:'',chat_id:c.verdict==='better'?r.chat_id:'',active_signal:true,retry_note:c.verdict==='better'?'':L(ctx,'这次未见改善，先审查意图与收录，再换一种改法。','No improvement yet; review intent and indexing, then try a different approach.'),resolved_at:now()})}
   }
@@ -145,7 +149,7 @@ export function choose(input:{limit?:number},ctx:any){
 }
 export function board(_: {},ctx:any){
   const items=list({},ctx).items, week=weekOf(), current=items.filter(r=>r.week===week&&r.status!=='dismissed')
-  return {week,items:current,backlog:items.filter(r=>pending(r)&&r.week!==week&&(r.active_signal!==false||r.retry_note)),history:items.filter(r=>['waiting','done'].includes(r.status)),done:current.filter(r=>['waiting','done'].includes(r.status)).length,total:current.length,batches:all(ctx,'growth_batches').map(b=>({...b,rows:parse(b.rows,[]),selected_ids:parse(b.selected_ids,[])}))}
+  return {week,items:current,backlog:items.filter(r=>pending(r)&&r.week!==week&&(r.active_signal!==false||r.retry_note&&r.kind!=='retry')),history:items.filter(r=>['waiting','done'].includes(r.status)),done:current.filter(r=>['waiting','done'].includes(r.status)).length,total:current.length,batches:all(ctx,'growth_batches').map(b=>({...b,rows:parse(b.rows,[]),selected_ids:parse(b.selected_ids,[])}))}
 }
 export function mark(input:{id:string;status:string},ctx:any){const r=ctx.db.get('growth_items',input.id);if(!r)throw Error('Item not found');if(!['pending','doing','done','dismissed',''].includes(input.status))throw Error('Invalid status');ctx.db.update('growth_items',r.id,{status:input.status||'pending',seen:true,status_week:weekOf()});return {ok:true}}
 export function markSeen(input:{ids?:string[]},ctx:any){for(const r of all(ctx,'growth_items').filter(r=>!input.ids||input.ids.includes(r.id)))ctx.db.update('growth_items',r.id,{seen:true});return {ok:true}}
