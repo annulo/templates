@@ -270,7 +270,8 @@
     "open_landing": "继续做落地页",
     "content_choice": "选择下面的文章或落地页，沿用内容中心的预览和发布流程。",
     "open_corrections": "去纠正",
-    "preview_pending": "预览还在做，做好后这里会出现预览链接；也可以打开原对话看进度。",
-    "preview_link": "打开预览站"
+    "preview_pending": "还没有预览（老草稿，或预览没做成）：勾选后回原对话，助手先把勾选的推到预览站，你看过再确认发布。",
+    "preview_link": "打开预览站",
+    "continue_make_preview": "勾选好了（{n} 条），去对话做预览"
   }
 }

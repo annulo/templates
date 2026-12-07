@@ -270,7 +270,8 @@
     "open_landing": "Continue landing page",
     "content_choice": "Choose an article or landing page below, then use its preview and publication workflow.",
     "open_corrections": "Open correction",
-    "preview_pending": "The preview is still being made; its link appears here when ready, or open the original conversation to follow along.",
-    "preview_link": "Open preview site"
+    "preview_pending": "No preview yet (an older draft, or the preview failed): select rows and go back to the conversation; the assistant pushes them to the preview site first, then you confirm publishing.",
+    "preview_link": "Open preview site",
+    "continue_make_preview": "Selected ({n}) — make the preview in chat"
   }
 }
