@@ -104,3 +104,16 @@ test('"try another approach" only for traffic changes that were measured and did
   growth.scan({}, ctx)
   assert.deepEqual(growth.list({}, ctx).items.filter((i) => i.kind === 'retry').map((i) => i.change_id), ['meta'])
 })
+
+test('landing from a competitor item without a site uses the project site (creght first)', () => {
+  const ctx = context({
+    channels: [{ id: 'wp', type: 'wordpress' }, { id: 'cg', type: 'creght_site' }, { id: 'x', type: 'x' }],
+    growth_items: [{ id: 'g', key: 'content::accent chair', kind: 'new_content', channel_id: '', title: 'Accent Chair Manufacturer', status: 'pending', evidence: '[]', target_queries: '[]', question_ids: '[]' }],
+  })
+  const r = growth.toContent({ id: 'g', format: 'landing' }, ctx)
+  assert.equal(r.task, 'landing-page')
+  assert.equal(ctx.tables.landing_pages[0].channel_id, 'cg')
+  assert.equal(ctx.tables.growth_items[0].channel_id, 'cg')
+  const none = context({ channels: [], growth_items: [{ ...ctx.tables.growth_items[0], channel_id: '', landing_id: '' }] })
+  assert.throws(() => growth.toContent({ id: 'g', format: 'landing' }, none), /publishable site/)
+})

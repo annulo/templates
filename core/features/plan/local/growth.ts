@@ -175,11 +175,22 @@ export function merge(input:{id:string;ids:string[];reason:string},ctx:any){
   for(const r of others)ctx.db.update('growth_items',r.id,{status:'dismissed',week:'',retry_note:`Merged into ${target.id}: ${input.reason}`})
   return {id:target.id}
 }
+const SITE_TYPES=['creght_site','wordpress']
+function siteFor(ctx:any,id?:string):string{
+  const own=id&&ctx.db.get('channels',id)
+  if(own&&SITE_TYPES.includes(own.type))return own.id
+  const sites=all(ctx,'channels').filter(c=>SITE_TYPES.includes(c.type)&&c.status!=='disabled').sort((a,b)=>Number(b.type==='creght_site')-Number(a.type==='creght_site'))
+  if(!sites.length)throw Error(L(ctx,'做落地页要先有一个能发布的网站：到「网站和账号」接入 creght 站点或 WordPress','A landing page needs a publishable site first: connect a creght site or WordPress under Sites & accounts'))
+  return sites[0].id
+}
 export function toContent(input:{id:string;format:'article'|'landing'},ctx:any){
   const item=list({},ctx).items.find(r=>r.id===input.id);if(!item||item.kind!=='new_content')throw Error('Content item not found')
   if(input.format!=='article'&&input.format!=='landing')throw Error('Choose article or landing')
   if(input.format==='landing'){
-    const id=item.landing_id||createLanding({channel_id:item.channel_id,title:item.title,goal:item.brief||item.title,note:JSON.stringify(item.evidence),keyword:item.target_queries.join(', '),topic_id:item.topic_id},ctx).id
+    // 竞品、手动加的新内容不带网站：用这个事项的网站，没有就用项目里能发布的那个网站（creght 优先）
+    const channel=siteFor(ctx,item.channel_id)
+    if(channel!==item.channel_id)ctx.db.update('growth_items',item.id,{channel_id:channel})
+    const id=item.landing_id||createLanding({channel_id:channel,title:item.title,goal:item.brief||item.title,note:JSON.stringify(item.evidence),keyword:item.target_queries.join(', '),topic_id:item.topic_id},ctx).id
     ctx.db.update('growth_items',item.id,{landing_id:id,recommendation:'landing',status:'doing'});return {id,task:'landing-page',input:{id,growth_item_id:item.id}}
   }
   const topic=item.topic_id&&ctx.db.get('topics',item.topic_id)
