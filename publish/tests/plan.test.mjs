@@ -5,16 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-const { build } = createRequire(import.meta.url)(process.env.ESBUILD_MODULE || 'esbuild')
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-test-'))
-fs.cpSync(path.join(root, 'core/local'), path.join(temp, 'local'), { recursive: true })
-fs.cpSync(path.join(root, 'core/features/plan'), temp, { recursive: true })
-await build({ stdin: { contents: "export * as plan from './local/plan'", resolveDir: temp }, outfile: path.join(temp, 'test.mjs'), bundle: true, platform: 'node', format: 'esm' })
-// 本机函数的运行时有 require：外贸开了询盘、竞品模块
-globalThis.require = (p) => { if (/\/(leads|competitors)\.ts$/.test(p)) return {}; throw new Error('not found ' + p) }
-const { plan } = await import(pathToFileURL(path.join(temp, 'test.mjs')))
-process.on('exit', () => fs.rmSync(temp, { recursive: true, force: true }))
+const {plan,backlinks,social}=await import('./helpers/plan-runtime.mjs')
+globalThis.require=(p)=>{if(/\/(leads|competitors)\.ts$/.test(p))return {};throw Error('not found '+p)}
 
 function fixture(seed = {}) {
   const tables = structuredClone(seed), counts = {}
@@ -61,14 +53,13 @@ test('老项目：谷歌数据满 4 周、发了一批文章，建议从第 2 / 
   assert.equal(plan.judgeStage(more.ctx).phase, 3)
 })
 
-test('起草 → 选目标 → 发文章后计划项自动做完；页面和任务只能用 catalog 里的', () => {
+test('起草只定目标、不预排事项；发布后指标进度自动变化', () => {
   const { ctx, tables } = fixture({ channels: [{ id: 'c1', type: 'creght_site' }] })
-  assert.throws(() => plan.saveDraft(draft({ items: [{ week: 1, title: 'x', action: { kind: 'go', view: 'nope' } }] }), ctx), /nope/)
   assert.throws(() => plan.saveDraft(draft({ options: draft().options.slice(0, 2) }), ctx), /三档/)
   plan.saveDraft(draft(), ctx)
   plan.saveDraft(draft({ summary: '第二版' }), ctx) // 再起草替换草稿
   assert.equal(tables.growth_plans.length, 1)
-  assert.equal(tables.plan_items.length, 3)
+  assert.equal(tables.plan_items?.length||0, 0)
   let g = plan.get({}, ctx)
   assert.equal(g.plan.status, 'draft')
   assert.equal(g.plan.summary, '第二版')
@@ -78,13 +69,10 @@ test('起草 → 选目标 → 发文章后计划项自动做完；页面和任�
   assert.equal(g.plan.targets.pages_published, 24)
   assert.equal(g.position.day, 1)
   assert.equal(g.position.phase, 1)
-  assert.equal(plan.thisWeek({}, ctx).items.length, 2) // 第 1 周的两件
+  assert.equal(plan.thisWeek({}, ctx).items.length, 0) // 没有数据机会就不凑数
 
   tables.publications = [{ article_id: 'a1', status: 'published' }, { article_id: 'a2', status: 'published' }]
   g = plan.get({}, ctx)
-  const item = g.items.find((i) => i.title === '发 2 篇')
-  assert.equal(item.status, 'done')
-  assert.equal(item.auto, true)
   const p = g.progress.find((x) => x.metric === 'pages_published')
   assert.deepEqual([p.baseline, p.current, p.target, p.pct], [0, 2, 24, 8])
 })
@@ -101,7 +89,7 @@ test('从第 2 阶段开始：第 1 天往前推 30 天，Day 30 检查点不用
   assert.equal(plan.get({}, ctx).checkpoint_due, 60)
 })
 
-test('检查点：存结论、换掉下一阶段没做的计划项；Day 90 后计划结束', () => {
+test('检查点：只调整目标，自动推进到期日；Day 90 后结束', () => {
   const { ctx, tables } = fixture({})
   plan.saveDraft(draft(), ctx)
   plan.activate({ level: 'normal' }, ctx)
@@ -110,13 +98,13 @@ test('检查点：存结论、换掉下一阶段没做的计划项；Day 90 后�
   const c = plan.checkpointContext({}, ctx)
   assert.equal(c.day, 30)
   assert.equal(c.next_phase, 2)
-  assert.throws(() => plan.saveCheckpoint({ day: 30, summary: 's' }, ctx), /下一阶段/)
   plan.saveCheckpoint({ day: 30, summary: '展示起来了', wins: ['w'], items: [{ week: 5, title: '快赢词补内容', action: { kind: 'go', view: 'search', params: { tab: 'keywords' } } }], targets: { clicks_28d: 50 } }, ctx)
   let g = plan.get({}, ctx)
   assert.equal(g.checkpoint_due, null)
   assert.equal(g.plan.checkpoints[0].summary, '展示起来了')
   assert.equal(g.plan.targets.clicks_28d, 50)
-  assert.equal(g.items.filter((i) => i.week === 5).length, 1)
+  assert.equal(g.items.length, 0)
+  assert.ok(tables.growth_plans[0].checkpoint_at)
   tables.growth_plans[0].start_date = day(95)
   assert.equal(plan.get({}, ctx).checkpoint_due, 60)
   plan.saveCheckpoint({ day: 60, summary: 's', items: [{ week: 9, title: '落地页', action: { kind: 'go', view: 'landing' } }] }, ctx)
@@ -156,85 +144,20 @@ test('关键词地图：按主题走到哪一步，询盘按落地页算', () =>
   assert.equal(plan.compute(ctx).clusters_live, 1)
 })
 
-test('自动判断做完：按去的页面看这周的数据，存下依据；撤销后不再自动标；没做完的挪到本周', () => {
-  const { ctx, tables } = fixture({ channels: [{ id: 'c1', type: 'creght_site' }], site_issues: [{ id: 'i1', status: 'open', severity: 'high' }] })
-  plan.saveDraft(draft({ items: [
-    { week: 1, title: '挖词并筛选', action: { kind: 'go', view: 'search', params: { tab: 'keywords' } } },
-    { week: 1, title: '修严重问题', action: { kind: 'go', view: 'audit' } },
-    { week: 1, title: '发 2 篇文章', action: { kind: 'go', view: 'website-content' } },
-    { week: 1, title: '看一遍公司资料', action: { kind: 'go', view: 'company' } },
-    { week: 1, title: '写竞对总览', action: { kind: 'task', task: 'competitor-overview', input: {} } },
-  ] }), ctx)
-  plan.activate({ level: 'normal' }, ctx)
-  let g = plan.get({}, ctx)
-  assert.equal(g.items.filter((i) => i.status).length, 0)
-
-  const now = new Date().toISOString()
-  tables.keywords = [{ id: 'k1', keyword: 'sofa', status: 'idea', reviewed_at: now }]
-  tables.site_issues[0].status = 'fixed'; tables.site_issues[0].updated_at = now
-  tables.publications = [{ article_id: 'a1', status: 'published', published_at: now }]
-  g = plan.get({}, ctx)
-  const by = Object.fromEntries(g.items.map((i) => [i.title, i]))
-  assert.equal(by['挖词并筛选'].status, 'done')
-  assert.equal(by['挖词并筛选'].done_by, 'auto')
-  assert.match(by['挖词并筛选'].done_note, /筛了 1 个词/)
-  assert.equal(by['修严重问题'].status, 'done')
-  assert.equal(by['发 2 篇文章'].status, '') // 要 2 篇，只发了 1 篇
-  assert.equal(by['看一遍公司资料'].status, '') // 判断不了，手动标
-  // 存进表了：数据再变也不退回去
-  tables.keywords = []
-  assert.equal(plan.get({}, ctx).items.find((i) => i.title === '挖词并筛选').status, 'done')
-  // 撤销自动判断：不再自动标
-  plan.mark({ id: by['挖词并筛选'].id, status: '' }, ctx)
-  tables.keywords = [{ id: 'k2', keyword: 'x', reviewed_at: now }]
-  assert.equal(plan.get({}, ctx).items.find((i) => i.title === '挖词并筛选').status, '')
-  // 助手标的
-  plan.mark({ id: by['写竞对总览'].id, status: 'done', by: 'ai', note: '写了 6 家的竞对总览' }, ctx)
-  const ai = plan.get({}, ctx).items.find((i) => i.title === '写竞对总览')
-  assert.deepEqual([ai.status, ai.done_by, ai.done_note], ['done', 'ai', '写了 6 家的竞对总览'])
-  // 到了第 2 周：第 1 周没做完的挪进来
-  tables.growth_plans[0].start_date = day(8)
-  const w = plan.thisWeek({}, ctx)
-  assert.equal(w.week, 2)
-  assert.ok(w.items.some((i) => i.title === '看一遍公司资料' && i.carried))
-})
-
-test('看板数据：谁来做（没写按动作猜）、后两个月按月先排、每周固定节奏；换档只换目标', () => {
-  const { ctx, tables } = fixture()
-  plan.saveDraft(draft({
-    items: [
-      { week: 1, area: 'keywords', title: '挖词', action: { kind: 'task', task: 'keyword-research', input: {} } },
-      { week: 1, area: 'data', title: '连谷歌', action: { kind: 'go', view: 'search' } },
-      { week: 1, area: 'links', who: 'you', title: '外联', action: { kind: 'task', task: 'competitor-suggest', input: {} } },
-      { week: 5, scope: 'month', area: 'content', who: 'ai', title: '第 2 个月写 4 篇' },
-      { week: 9, scope: 'month', area: 'leads', who: 'you', title: '第 3 个月加询盘入口' },
-    ],
-    weekly: [{ who: 'you', title: '周一看谷歌数据', action: { kind: 'go', view: 'search' } }, { title: '' }],
-  }), ctx)
-  assert.throws(() => plan.saveDraft(draft({ items: [{ week: 2, scope: 'month', title: 'x' }] }), ctx), /scope=month/)
-  const by = Object.fromEntries(tables.plan_items.map((i) => [i.title, i]))
-  assert.equal(by['挖词'].who, 'ai')
-  assert.equal(by['连谷歌'].who, 'you')
-  assert.equal(by['外联'].who, 'you')
-  assert.deepEqual([by['第 2 个月写 4 篇'].scope, by['第 2 个月写 4 篇'].phase], ['month', 2])
-  assert.equal(by['第 3 个月加询盘入口'].phase, 3)
-
-  plan.activate({ level: 'normal' }, ctx)
-  let g = plan.get({}, ctx)
-  assert.deepEqual(g.plan.weekly, [{ who: 'you', title: '周一看谷歌数据', action: { kind: 'go', view: 'search' } }])
-  const base = g.plan.baseline
-  g = plan.setLevel({ level: 'aggressive' }, ctx)
-  assert.equal(g.plan.level, 'aggressive')
-  assert.equal(g.plan.targets.pages_published, 24)
-  assert.deepEqual(g.plan.baseline, base)
-
-  // 第 30 天检查点：换掉第 2 阶段按月排的，第 3 个月按月排的留着
-  tables.growth_plans[0].start_date = day(31)
-  plan.saveCheckpoint({ day: 30, summary: 's', items: [{ week: 5, area: 'content', who: 'ai', title: '第 5 周写 1 篇' }] }, ctx)
-  const titles = tables.plan_items.map((i) => i.title)
-  assert.ok(!titles.includes('第 2 个月写 4 篇'))
-  assert.ok(titles.includes('第 3 个月加询盘入口'))
-  assert.ok(titles.includes('第 5 周写 1 篇'))
+test('换档和侧重不重置基线，旧计划项保留但不再追加预排', () => {
+  const {ctx,tables}=fixture()
+  plan.saveDraft(draft({focus:'content',weekly:[{title:'old schedule'}]}),ctx)
+  const initial=plan.activate({level:'normal'},ctx)
+  tables.plan_items=[{id:'legacy',plan_id:initial.plan.id,title:'Old work',week:1,action:'{"kind":"go","view":"company"}',status:'done'}]
+  const changed=plan.setLevel({level:'aggressive'},ctx)
+  assert.deepEqual(changed.plan.baseline,initial.plan.baseline)
+  assert.equal(changed.plan.targets.pages_published,24)
+  plan.setFocus({focus:'site'},ctx)
+  assert.equal(plan.get({},ctx).plan.focus,'site')
+  plan.saveCheckpoint({day:30,summary:'review',items:draft().items},ctx)
+  assert.equal(tables.plan_items.length,1)
+  assert.equal(tables.plan_items[0].id,'legacy')
+  assert.deepEqual(plan.get({},ctx).plan.weekly,[])
 })
 
 test('开始时拿不到的指标，后来有了数补成基线', () => {

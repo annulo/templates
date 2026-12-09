@@ -53,3 +53,12 @@ robots.txt 里的 `Sitemap:` → 没有就试 `/sitemap.xml`、`/sitemap_index.x
 
 - AI 搜索推荐（GEO）页上，回答里被推荐的竞品旁边直接「加进监控」（现在要走 AI 推荐竞品）。
 - 竞品的社媒账号（LinkedIn、Facebook）也盯起来，复用产品模板参考博主的同步。
+
+## 新页面值不值得跟（2026-12-07，`competitors.judge`）
+
+以前每个新页面都进增长计划成一条「新内容」：Pofung 的 EKAR 加了 /it/ 整站翻译，一下冒出 600 个「新页面」，增长计划「还可以做」堆到 1600 多条。现在：
+- **语言版本不算新页面**：同一页的别的语言版本已经见过（`pageKey` 去掉语言段一样），只记指纹不写表。
+- **一次冒出 `BURST`（30）个以上**：当成改版、批量上新，整批标 `burst`，不逐页判断、不进增长计划；老数据按「同一家同一天 30 个以上」认。
+- **规则先筛（不用模型）**：30 天前的发现、不是产品/指南/落地页的、我们已有同主题的（文章、落地页、选题、关键词主题的词重合 ≥ 60%，记 `covered_by`），直接 `relevance=low, follow=none`。需求：我们 GSC 页面的搜索词和标题对得上的曝光合计（`demand`）。
+- **剩下的每周让模型批量判断一次**（scan 读完顺带跑，7 天内判断过就跳过，一次最多 `JUDGE_MAX` 40 页，按需求高的先判）：按项目定位给 `relevance`（high/medium/low）、`intent`（buy/compare/inspire/other）、`follow`（new/improve/none）和一句 `value_reason`。拿不到竞品的排名和流量，不编。
+- 增长计划只收 `relevance=high` 且 `follow` 是 new/improve 的，证据里写理由和需求；其余留在竞品监控页。

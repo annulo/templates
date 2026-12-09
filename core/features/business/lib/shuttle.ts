@@ -617,6 +617,9 @@ export type Schedule = { id: string; fn?: string; prompt?: string; task?: string
 /** 定时任务和上次运行的结果 */
 export const listSchedules = () => api<{ list: Schedule[]; error: string }>('local/schedules').then((r) => r.list)
 
+/** 打开 / 暂停一个定时任务（和 设置 → 定时任务 里的开关一样；用户切过之后模板升级不再改它） */
+export const toggleSchedule = (id: string, disabled: boolean) => api<{ list: Schedule[] }>(`local/schedules/${encodeURIComponent(id)}/toggle`, { method: 'POST', body: { disabled } }).then((r) => r.list)
+
 /** 立刻跑一次某个定时任务（后台跑，用 listSchedules 看 running） */
 export const runSchedule = (id: string) => api<{ list: Schedule[] }>(`local/schedules/${encodeURIComponent(id)}/run`, { method: 'POST', body: {} }).then((r) => r.list)
 

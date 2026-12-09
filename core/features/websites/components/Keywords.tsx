@@ -1,3 +1,4 @@
+import AddToWeek from './AddToWeek'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleHelp, EyeOff, FilePlus2, ListPlus, MessageCircle, Plus, RefreshCw, SearchCheck, ShieldCheck, Sparkles, Target, Undo2, X } from 'lucide-react'
 import { Badge, Button, Dialog, Notice, Skeleton, cx, fmtTime, inputCls, type Tone } from './ui'
@@ -315,7 +316,7 @@ function TopicCard({ t, open, onToggle, fresh, channel, onChanged, onGo, extra }
     switch (t.act) {
       case 'write':
         return t.untopiced?.length ? (
-          <RunButton inline fn="keywords.toTopic" input={{ ids: t.untopiced }} onDone={() => onGo('website-content', {})} size="sm" icon={ListPlus}>{tr('keywords.act_write')}</RunButton>
+          <AddToWeek input={{channel_id:channel.id,keyword_ids:t.untopiced,query:t.cluster}} fallback={<RunButton inline fn="keywords.toTopic" input={{ ids: t.untopiced }} onDone={() => onGo('website-content', {})} size="sm" icon={ListPlus}>{tr('keywords.act_write')}</RunButton>}/>
         ) : <Button size="sm" onClick={() => onGo('website-content', {})}>{tr('keywords.act_write')}</Button>
       case 'writing':
         return <Button size="sm" onClick={go(['website-content', t.topic_id ? { topic: t.topic_id } : {}])}>{tr('keywords.act_writing')} <ArrowUpRight /></Button>
@@ -465,7 +466,7 @@ function Details({ k, channel, onChanged }: { k: Keyword; channel: Channel; onCh
         {k.status === 'idea' && status('targeting', tr('keywords.target'), Target)}
         {k.status === 'targeting' && status('idea', tr('keywords.untarget'), Undo2)}
         {k.status === 'dismissed' ? status('idea', tr('keywords.restore'), Undo2) : status('dismissed', tr('keywords.dismiss'), EyeOff)}
-        {k.status !== 'dismissed' && <LandingButton sites={[channel]} preset={() => ({ channel_id: channel.id, keyword: k.keyword, keyword_id: k.id, goal: tr('landing.goal_from_keyword', { kw: k.keyword }) })} />}
+        {k.status !== 'dismissed' && <AddToWeek input={{channel_id:channel.id,keyword_ids:[k.id],query:k.cluster||k.keyword,format:"landing"}} fallback={<LandingButton sites={[channel]} preset={() => ({ channel_id: channel.id, keyword: k.keyword, keyword_id: k.id, goal: tr('landing.goal_from_keyword', { kw: k.keyword }) })} />}/>}
       </div>
     </div>
   )

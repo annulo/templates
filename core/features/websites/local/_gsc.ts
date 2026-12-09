@@ -75,13 +75,14 @@ async function accountFor(ctx: any, property: string): Promise<string> {
  * searchAnalytics.query。page 给了就只看这个页面、query 给了就只看这个搜索词（都是 equals，两个都给是 AND）；
  * 多个页面要 OR 时每页查一次，调用方自己合（一组 filters 里 GSC 是 AND）
  */
-export async function query(ctx: any, property: string, opts: { start: string; end: string; dimensions: string[]; rowLimit?: number; page?: string; query?: string; pagePrefix?: string }): Promise<Row[]> {
-  const body: any = { startDate: opts.start, endDate: opts.end, dimensions: opts.dimensions, rowLimit: opts.rowLimit ?? 1000, dataState: 'final' }
+export async function query(ctx: any, property: string, opts: { start: string; end: string; dimensions: string[]; rowLimit?: number; page?: string; query?: string; pagePrefix?: string; country?: string; device?: string; startRow?: number }): Promise<Row[]> {
+  const body: any = { startDate: opts.start, endDate: opts.end, dimensions: opts.dimensions, rowLimit: opts.rowLimit ?? 1000, dataState: 'final', startRow: opts.startRow ?? 0 }
   const filters = [
     ...(opts.pagePrefix ? [{ dimension: 'page', operator: 'includingRegex', expression: '^' + opts.pagePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }] : []),
     ...(opts.page ? [{ dimension: 'page', operator: 'equals', expression: opts.page }] : []),
     ...(opts.query ? [{ dimension: 'query', operator: 'equals', expression: opts.query }] : []),
   ]
+  for (const dimension of ['country', 'device'] as const) if (opts[dimension]) filters.push({ dimension, operator: 'equals', expression: opts[dimension]! })
   if (filters.length) body.dimensionFilterGroups = [{ filters }]
   const r = await call(ctx, 'POST', `/sites/${encodeURIComponent(property)}/searchAnalytics/query`, body, await accountFor(ctx, property))
   return r?.rows ?? []

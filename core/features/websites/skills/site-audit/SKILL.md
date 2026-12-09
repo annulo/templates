@@ -3,6 +3,16 @@ name: site-audit
 description: 给独立站（creght 站点）做 SEO / GEO 体检：抓取页面、按清单找问题、写进运营后台的体检记录，并按问题修站、复查。用户说「体检」「检查 SEO」「站点有什么问题」「修复体检问题」时用它。
 ---
 
+## 2026-12 数据页与收录变更（优先于下面旧工作流说明）
+
+- 数据入口是「Google 搜索」「Google 收录」；关键词/外链独立入口，增长计划暂不改。
+- 收录用 `indexqueue.run({channel_id?})` 每日独立队列、`indexqueue.inspect({channel_id,page})` 单页现查；有曝光不代表已收录，体检只读缓存，不重复报未收录问题。
+- `gsc.range` 支持 page/query/country/device AND 筛选，返回 tables/previous_tables；Google 匿名搜索词不返回，不能承诺全部搜索词。
+- 明细新表 `search_query_daily` 和检查点 `search_sync_days`，滚动 16 个月，首次历史逐日回填；每次检查趋势在 `index_runs`。
+- `audit.ignorePage({id,page,undo?})` 按页忽略；`audit.classifyPage({channel_id,page,type})` 保存无法由规则确定的页面类型。未知类型不要直接判严重 noindex。
+- 网址详情用 `url_detail.get({channel_id,page})`，搜索词另用带 page 的 `gsc.range`。页面提供 CSV（BOM）和 Excel 导出。
+- 完整字段、容量与配额见 `docs/search-data.md`、`docs/site-audit.md`。
+
 # 站点体检
 
 体检（抓取 → 按清单检查 → 打分 → 记录）是确定的活，写成了本机函数 `local/audit.ts`。**不要自己抓页面、自己判断、自己写表**：

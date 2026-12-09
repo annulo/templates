@@ -6,17 +6,8 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 // 社媒发布记录和增长计划的结合：指标、按计划项归属判断做完、询盘归因、本站链接带来源参数
-const { build } = createRequire(import.meta.url)(process.env.ESBUILD_MODULE || 'esbuild')
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'social-plan-test-'))
-fs.mkdirSync(path.join(temp, 'local'))
-for (const f of ['plan.ts', '_social.ts', 'backlinks.ts']) fs.copyFileSync(path.join(root, 'core/features/plan/local', f), path.join(temp, 'local', f))
-fs.copyFileSync(path.join(root, 'core/local/_i18n.ts'), path.join(temp, 'local/_i18n.ts'))
-fs.writeFileSync(path.join(temp, 'local/_ai.ts'), 'export const profile = () => ({}); export const projectBrief = () => ({})')
-await build({ stdin: { contents: "export * as plan from './local/plan'; export * as backlinks from './local/backlinks'; export * as social from './local/_social'", resolveDir: temp }, outfile: path.join(temp, 'test.mjs'), bundle: true, platform: 'node', format: 'esm' })
-globalThis.require = (p) => { if (/\/leads\.ts$/.test(p)) return {}; throw new Error('not found ' + p) }
-const { plan, backlinks, social } = await import(pathToFileURL(path.join(temp, 'test.mjs')))
-process.on('exit', () => fs.rmSync(temp, { recursive: true, force: true }))
+const {plan,backlinks,social}=await import('./helpers/plan-runtime.mjs')
+globalThis.require=(p)=>{if(/\/(leads|competitors)\.ts$/.test(p))return {};throw Error('not found '+p)}
 
 function fixture(seed = {}) {
   const tables = structuredClone(seed)

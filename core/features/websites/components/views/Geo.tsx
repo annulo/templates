@@ -1,3 +1,4 @@
+import AddToWeek from '../AddToWeek'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ExternalLink, Lightbulb, ListPlus, Loader2, MessageCircle, Pause, Pencil, Play, Plus, RotateCw, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import { Badge, Button, Dialog, ErrorDetails, Field, Notice, Panel, PageHeader, Skeleton, cx, fmtTime, inputCls, toast, type Tone } from '../ui'
@@ -8,6 +9,7 @@ import Markdown from '../Markdown'
 import { GeoEnginesBar, GeoEnginesDialog, useGeoEngines } from '../GeoEngines'
 import { TaskButton, TaskLaunchButton } from '../Task'
 import { TOPICS_TASK } from './Content'
+import { CorrectionBox, CorrectionList, CorrectionTag, GeoOverview, OwnPages, loadCorrections, recStats, type Correction } from '../GeoCorrections'
 import type { Ctx } from './types'
 import { tr } from '../../lib/i18n'
 
@@ -70,6 +72,8 @@ export default function Geo({ ctx, params, setParam }: { ctx: Ctx; params: Recor
   const [allArticles, setAllArticles] = useState<Article[]>([])
   /** 品牌词（小写）：资料里的品牌词、公司名、网站名。问题里带着它的算品牌问题（和 local/geo.ts 的 isBrandQ 一样） */
   const [brands, setBrands] = useState<string[]>([])
+  /** AI 说错的纠正（geo_corrections，geo.corrections 带上官网改了以后的新回答） */
+  const [corrections, setCorrections] = useState<Correction[]>([])
   const [error, setError] = useState('')
   const [noTable, setNoTable] = useState(false)
   /** 正在编辑的问题；没有 id 表示新建 */
@@ -113,6 +117,7 @@ export default function Geo({ ctx, params, setParam }: { ctx: Ctx; params: Recor
     dbList('search_pages').then((l) => setPages(l.filter((x) => x.channel_id === channel.id))).catch(() => setPages([]))
     dbList('articles').then((l) => (setArticles(l.filter((x) => x.channel_id === channel.id)), setAllArticles(l))).catch(() => (setArticles([]), setAllArticles([])))
     dbList('topics').then(setTopics).catch(() => setTopics([]))
+    loadCorrections(channel.id).then(setCorrections).catch(() => setCorrections([]))
     dbList('profile')
       .then((l) => {
         const p = [...l].sort((a, b) => (Date.parse(a.created_at || '') || 0) - (Date.parse(b.created_at || '') || 0))[0]
@@ -288,6 +293,38 @@ export default function Geo({ ctx, params, setParam }: { ctx: Ctx; params: Recor
     return [...m.values()].sort((a, b) => b.questions.size - a.questions.size)
   }, [recQs, cols, get])
 
+  // 一个问题在一个 AI 上的纠正：没结束的优先，没有就最近结束的那条
+  const corrOf = useMemo(() => {
+    const m = new Map<string, Correction>()
+    const done = (c: Correction) => ['corrected', 'dismissed'].includes(c.status)
+    for (const c of corrections) {
+      const k = `${c.question_id}|${c.engine}`
+      const old = m.get(k)
+      if (!old || (done(old) && !done(c))) m.set(k, c)
+    }
+    return (qid: string, eng: string) => m.get(`${qid}|${eng}`)
+  }, [corrections])
+  const rec = useMemo(() => recStats(recQs, cols, get), [recQs, cols, get])
+  // 「AI 引用了本站哪些网页」：所有问题在各 AI 上最新回答里引用到的本站网址
+  const ownPages = useMemo(() => {
+    const m = new Map<string, { url: string; qs: Set<string>; engines: Set<string> }>()
+    for (const q of questions ?? []) {
+      for (const c of cols) {
+        const r = get(q.id, c.key)
+        if (!r) continue
+        for (const u of jsonList(r.cited_urls)) {
+          // 去掉查询参数（AI 常带 utm_source=openai）和结尾的 /：同一个网页算一个
+          const k = u.replace(/[#?].*$/, '').replace(/(.)\/$/, '$1')
+          const e = m.get(k) ?? { url: k, qs: new Set<string>(), engines: new Set<string>() }
+          e.qs.add(q.id)
+          e.engines.add(c.key)
+          m.set(k, e)
+        }
+      }
+    }
+    return [...m.values()].map((e) => ({ url: e.url, questions: e.qs.size, engines: [...e.engines] })).sort((a, b) => b.questions - a.questions)
+  }, [questions, cols, get])
+
   if (!channel)
     return (
       <div className="space-y-6">
@@ -321,6 +358,9 @@ export default function Geo({ ctx, params, setParam }: { ctx: Ctx; params: Recor
         <Skeleton className="h-28 rounded-xl" />
       ) : noTable ? null : (
         <>
+          {/* 概况：推荐类引用 / 提到的比例（写清分母）、说错的纠正进度、每轮趋势；还没检测过不显示 */}
+          {results.length > 0 && <GeoOverview rec={rec} corr={corrections} runs={runs} cols={cols} />}
+
           {/* 检测：一次问完打开的所有 AI，每周自动一次。跑的时候这里显示完整进度 */}
           <div className={cx('rounded-xl border bg-background px-5 py-4 transition-colors', running ? 'border-primary/40' : done ? 'border-emerald-500/50' : 'border-border')}>
             <div className="flex flex-col gap-3 md:flex-row md:items-center">
@@ -398,10 +438,11 @@ export default function Geo({ ctx, params, setParam }: { ctx: Ctx; params: Recor
               </Empty>
             ) : (
               <>
+                <CorrectionList items={corrections} nameOf={nameOf} onChanged={load} />
                 {cols.length > 0 && <Legend items={BRAND_LEGEND()} />}
                 <Matrix cols={cols} head={tr('geo.m_brand_head', { n: brandQs.length })}>
                   {brandQs.map((q) => (
-                    <BrandRow key={q.id} q={q} cols={cols} get={get} askingOf={askingOf} onChanged={load} onEdit={() => setEditing(q)} />
+                    <BrandRow key={q.id} q={q} cols={cols} get={get} corrOf={corrOf} askingOf={askingOf} onChanged={load} onEdit={() => setEditing(q)} />
                   ))}
                 </Matrix>
               </>
@@ -427,13 +468,14 @@ export default function Geo({ ctx, params, setParam }: { ctx: Ctx; params: Recor
             ) : (
               <>
                 {citedSites.length > 0 && <CitedSites sites={citedSites} total={recQs.filter((q) => cols.some((c) => get(q.id, c.key))).length} />}
+                <OwnPages rows={ownPages} channelId={channel.id} nameOf={nameOf} />
                 {/* 图例在表格上方，左边；「没引用你的写成选题」和它同一行，靠右 */}
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                   {cols.length > 0 ? <Legend items={REC_LEGEND()} /> : <span />}
                   {uncited.length > 0 && (
-                    <TaskLaunchButton task={TOPICS_TASK} reqKey="topic_requirements" input={{ channel_id: channel.id }} match={(r) => r.input?.channel_id === channel.id && !r.input?.question_ids} title={tr('geo.to_topics', { n: uncited.length })} desc={tr('geo.topics_desc', { n: uncited.length })} reqTitle={tr('geo.topics_req_title')} reqHint={tr('geo.topics_req_hint')} startLabel={tr('geo.topics_start')} variant="outline" icon={Lightbulb}>
+                    <AddToWeek input={{channel_id:channel.id,question_ids:uncited.map(q=>q.id)}} fallback={<TaskLaunchButton task={TOPICS_TASK} reqKey="topic_requirements" input={{ channel_id: channel.id }} match={(r) => r.input?.channel_id === channel.id && !r.input?.question_ids} title={tr('geo.to_topics', { n: uncited.length })} desc={tr('geo.topics_desc', { n: uncited.length })} reqTitle={tr('geo.topics_req_title')} reqHint={tr('geo.topics_req_hint')} startLabel={tr('geo.topics_start')} variant="outline" icon={Lightbulb}>
                       {tr('geo.to_topics', { n: uncited.length })}
-                    </TaskLaunchButton>
+                    </TaskLaunchButton>}/>
                   )}
                 </div>
                 <Matrix cols={cols} head={tr('geo.m_rec_head', { n: recQs.length })} sub={(c) => <RecColHead runs={runs} eng={c.key} />}>
@@ -650,12 +692,14 @@ function QuestionActions({ q, onChanged, onEdit }: { q: GeoQuestion; onChanged: 
 }
 
 /** 品牌问题的格子：这个 AI 的回答要不要你看——新（还没看）、已看、说错（你标过）；引用了本站加个绿点 */
-function BrandCell({ r, asking }: { r?: GeoResult; asking: string }) {
+function BrandCell({ r, asking, corr }: { r?: GeoResult; asking: string; corr?: Correction }) {
   if (asking) return <Loader2 className="size-4 animate-spin text-primary-text" aria-label={asking} />
   if (!r) return <span className="text-muted-foreground/60" title={tr('geo.q_not_run')}>·</span>
+  // 有纠正的显示纠正走到哪一步（已改口的不再标，回到「新 / 已看」）
+  const showCorr = corr && !['corrected', 'dismissed'].includes(corr.status)
   return (
     <span className="inline-flex items-center gap-1">
-      {r.user_report ? <ReportedTag /> : !r.seen_at ? <NewTag /> : <span className="text-xs text-muted-foreground">{tr('geo.m_seen')}</span>}
+      {showCorr ? <CorrectionTag c={corr} /> : r.user_report && !corr ? <ReportedTag /> : !r.seen_at ? <NewTag /> : <span className="text-xs text-muted-foreground">{tr('geo.m_seen')}</span>}
       {r.cited && <CitedDot />}
     </span>
   )
@@ -665,7 +709,7 @@ function BrandCell({ r, asking }: { r?: GeoResult; asking: string }) {
  * 品牌问题的一行：每个 AI 一个格子。点开一行，几家 AI 的回答并排看（「各家怎么说你」），看了的格子变成「已看」；
  * 哪家说错了就在那家的回答下面写下来，交给助手查出处、写修正建议
  */
-function BrandRow({ q, cols, get, askingOf, onChanged, onEdit }: { q: GeoQuestion; cols: Col[]; get: GetResult; askingOf: AskingOf; onChanged: () => void; onEdit: () => void }) {
+function BrandRow({ q, cols, get, corrOf, askingOf, onChanged, onEdit }: { q: GeoQuestion; cols: Col[]; get: GetResult; corrOf: (qid: string, eng: string) => Correction | undefined; askingOf: AskingOf; onChanged: () => void; onEdit: () => void }) {
   const [open, setOpen] = useState(false)
   const rs = cols.map((c) => get(q.id, c.key))
   const asking = cols.some((c) => askingOf(q.id, c.key))
@@ -696,14 +740,14 @@ function BrandRow({ q, cols, get, askingOf, onChanged, onEdit }: { q: GeoQuestio
         </div>
         {cols.map((c, i) => (
           <button key={c.key} type="button" onClick={toggle} className="flex h-full cursor-pointer items-center justify-center border-l border-border/60 px-1 hover:bg-accent/40" title={`${c.name}`}>
-            <BrandCell r={rs[i]} asking={askingOf(q.id, c.key)} />
+            <BrandCell r={rs[i]} asking={askingOf(q.id, c.key)} corr={corrOf(q.id, c.key)} />
           </button>
         ))}
       </div>
       {open && (
         <div className="grid gap-3 px-4 pb-4 md:grid-cols-2 2xl:grid-cols-3">
           {cols.map((c, i) => (
-            <AnswerCard key={c.key} name={c.name} r={rs[i]} onChanged={onChanged} />
+            <AnswerCard key={c.key} name={c.name} r={rs[i]} corr={corrOf(q.id, c.key)} onChanged={onChanged} />
           ))}
         </div>
       )}
@@ -712,7 +756,7 @@ function BrandRow({ q, cols, get, askingOf, onChanged, onEdit }: { q: GeoQuestio
 }
 
 /** 一家 AI 对一个品牌问题的回答：原文、引用了本站没有；「回答和引用」看搜了什么、引用了哪些网址；说错了写下来交给助手 */
-function AnswerCard({ name, r, onChanged }: { name: string; r?: GeoResult; onChanged: () => void }) {
+function AnswerCard({ name, r, corr, onChanged }: { name: string; r?: GeoResult; corr?: Correction; onChanged: () => void }) {
   const [more, setMore] = useState(false)
   if (!r)
     return (
@@ -722,7 +766,7 @@ function AnswerCard({ name, r, onChanged }: { name: string; r?: GeoResult; onCha
     )
   const answer = r.answer || r.answer_excerpt || ''
   return (
-    <div className={cx('flex min-w-0 flex-col rounded-lg border p-3', r.user_report ? 'border-destructive/40' : 'border-border')}>
+    <div className={cx('flex min-w-0 flex-col rounded-lg border p-3', corr ? (['open', 'still_wrong'].includes(corr.status) ? 'border-destructive/40' : 'border-border') : r.user_report ? 'border-destructive/40' : 'border-border')}>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="font-semibold">{name}</span>
         <Badge tone={r.cited ? 'ok' : 'default'}>{r.cited ? tr('geo.r_cited') : tr('geo.r_no_site')}</Badge>
@@ -744,6 +788,12 @@ function AnswerCard({ name, r, onChanged }: { name: string; r?: GeoResult; onCha
       {more && (
         <div className="mt-2">
           <ResultDetail r={r} noAnswer />
+        </div>
+      )}
+      {/* 说错了的纠正进度：改官网 → 下一轮对比 → 判断改口没有 → 给客户看 */}
+      {corr && (
+        <div className="mt-3">
+          <CorrectionBox c={corr} engineName={name} onChanged={onChanged} />
         </div>
       )}
       {/* 看了有疑问就问助手：为什么没引用我们、怎么优化、说错了……都行，不限一种 */}
@@ -774,7 +824,8 @@ function AskBox({ r, engine, onChanged }: { r: GeoResult; engine: string; onChan
   const beforeRun = async () => {
     const text = ask.trim()
     // 说的是说错了：记下来，格子显示「说错」
-    if (text.startsWith(wrong.replace(/[:：]\s*$/, ''))) await dbPatch('geo_results', r.id, { user_report: text, reported_at: new Date().toISOString() })
+    // 说错了：记成一条纠正（geo.report 同时写 user_report），之后在「纠正进度」里跟到 AI 改口
+    if (text.startsWith(wrong.replace(/[:：]\s*$/, ''))) await runLocal('geo.report', { result_id: r.id, report: text })
     return { result_id: r.id, ask: text }
   }
   if (!open)
@@ -891,9 +942,9 @@ function RecRow({ q, cols, get, askingOf, changeOf, channel, onChanged, onEdit, 
           </button>
           <div className="flex shrink-0 items-center">
             {asked && !anyCited && (
-              <TaskLaunchButton task={TOPICS_TASK} reqKey="topic_requirements" input={{ channel_id: channel.id, question_ids: [q.id] }} match={(r) => (r.input?.question_ids as string[] | undefined)?.includes(q.id) ?? false} title={tr('geo.gen_topic')} desc={tr('geo.topic_one_desc', { q: q.question })} reqTitle={tr('geo.topics_req_title')} reqHint={tr('geo.topics_req_hint')} startLabel={tr('geo.topics_start')} variant="ghost" icon={Lightbulb} className="text-primary-text">
+<AddToWeek input={{channel_id:channel.id,question_ids:[q.id],query:q.question}} fallback={<TaskLaunchButton task={TOPICS_TASK} reqKey="topic_requirements" input={{ channel_id: channel.id, question_ids: [q.id] }} match={(r) => (r.input?.question_ids as string[] | undefined)?.includes(q.id) ?? false} title={tr('geo.gen_topic')} desc={tr('geo.topic_one_desc', { q: q.question })} reqTitle={tr('geo.topics_req_title')} reqHint={tr('geo.topics_req_hint')} startLabel={tr('geo.topics_start')} variant="ghost" icon={Lightbulb} className="text-primary-text">
                 {tr('geo.gen_topic')}
-              </TaskLaunchButton>
+              </TaskLaunchButton>}/>
             )}
             <QuestionActions q={q} onChanged={onChanged} onEdit={onEdit} />
           </div>

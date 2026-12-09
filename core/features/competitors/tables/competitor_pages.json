@@ -51,6 +51,38 @@
       "description": {
         "type": "string",
         "description": "页面的描述（meta description；新页面读的时候顺便读）"
+      },
+      "burst": {
+        "type": "boolean",
+        "description": "一家一次冒出很多新页面（改版、整站翻译、批量上新）里的一页：整批看，不逐页进增长计划"
+      },
+      "relevance": {
+        "type": "string",
+        "description": "值不值得跟（competitors.judge）：high / medium / low；规则筛掉的是 low"
+      },
+      "intent": {
+        "type": "string",
+        "description": "买家意图：buy 采购选供应商 / compare 选型比较 / inspire 找灵感 / other"
+      },
+      "follow": {
+        "type": "string",
+        "description": "怎么跟：new 写新内容 / improve 补到我们已有页面 / none 不跟"
+      },
+      "value_reason": {
+        "type": "string",
+        "description": "判断理由（一句话）"
+      },
+      "demand": {
+        "type": "number",
+        "description": "我们 GSC 里和这页标题对得上的搜索词曝光合计（近 28 天）；0 = 没看到需求"
+      },
+      "covered_by": {
+        "type": "string",
+        "description": "我们已有的同主题页面、选题或关键词主题（规则判断为已覆盖时）"
+      },
+      "judged_at": {
+        "type": "string",
+        "description": "判断时间 ISO8601"
       }
     },
     "required": [

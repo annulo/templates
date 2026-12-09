@@ -46,7 +46,7 @@
     "calendar": "Publishing calendar",
     "collapse_group": "Collapse group",
     "expand_group": "Expand group",
-    "geo": "AI search",
+    "geo": "AI search recommendations",
     "audit": "Site check",
     "leads": "Inquiries",
     "channels": "Sites & accounts",
@@ -102,8 +102,8 @@
     "landing": "Landing pages",
     "landing_sub": "Pages built for one goal; AI builds them right on your site",
     "s_content": "Content",
-    "s_traffic": "Search & traffic",
-    "s_health": "Health checks"
+    "s_traffic": "Data",
+    "s_health": "Tools"
   },
   "ui": {
     "done": "Done",

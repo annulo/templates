@@ -1,0 +1,14 @@
+{
+  "task": "plan-checkpoint",
+  "name": "增长计划到期检查点 / Growth checkpoint",
+  "input": {
+    "plan_id": "$id"
+  },
+  "due": {
+    "table": "growth_plans",
+    "field": "checkpoint_at",
+    "where": {
+      "status": "active"
+    }
+  }
+}

@@ -71,6 +71,20 @@
       "weekly": {
         "type": "string",
         "description": "每周固定节奏 JSON：[{ who: you|ai, title, action? }]，3~4 件每周都做的事"
+      },
+      "focus": {
+        "type": "string",
+        "enum": [
+          "site",
+          "content",
+          "conversion"
+        ]
+      },
+      "checkpoint_at": {
+        "type": "string"
+      },
+      "checkpoint_chat_id": {
+        "type": "string"
       }
     },
     "required": [

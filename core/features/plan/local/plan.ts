@@ -1,8 +1,9 @@
+import { board as growthBoard } from './growth'
 import { L } from './_i18n'
 import { itemPosts, socialDigest, socialMetrics } from './_social'
 
 // 只读写业务表：手机上也能看计划、标做完
-export const cloud = ['get', 'mark', 'metrics', 'thisWeek', 'keywordMap', 'setLevel', 'social']
+export const cloud = ['get', 'mark', 'metrics', 'thisWeek', 'keywordMap', 'setLevel', 'social', 'setFocus']
 
 // 90 天增长计划（设计见 docs/growth-plan.md）：把关键词、竞品、网站检查、内容、社媒、谷歌数据、询盘这些现有功能串成一份有目标、有基线、有检查点的计划。
 // 起草和检查点的分析交给助手（任务 draft-plan、plan-checkpoint）；这里只取数、存表、按数据算进度，不调模型。
@@ -219,7 +220,7 @@ function catalog(ctx: any) {
     { view: 'channels', what: L(ctx, '网站和账号：添加网站、表单接入', 'Sites and accounts: add sites, connect forms') },
     { view: 'site', what: L(ctx, '网站访问：访客和来源', 'Site visits: visitors and sources') },
     { view: 'site', params: { tab: 'ga4' }, what: L(ctx, 'GA4 访问数据：来源、页面、转化事件', 'GA4: sources, pages, conversion events') },
-    { view: 'plan', params: { tab: 'growth' }, what: L(ctx, '新机会：每周按数据扫出来的信号', 'New opportunities: weekly signals from the data') },
+    { view: 'plan', params: {}, what: L(ctx, '新机会：每周按数据扫出来的信号', 'New opportunities: weekly signals from the data') },
     { view: 'company', what: L(ctx, '公司与产品资料', 'Company and products') },
     { view: 'overview', what: L(ctx, '总览：连接谷歌数据（Search Console、GA4）、开 AI 搜索检测', 'Overview: connect Google data (Search Console, GA4), turn on AI search checks') },
     { view: 'search', params: { tab: 'keywords' }, what: L(ctx, '关键词（按主题）：每个主题对应的页面、走到哪一步、带来的展示点击和询盘，每个主题一个下一步', 'Keywords by topic: page per topic, progress, impressions, clicks and inquiries, one next step each') },
@@ -348,8 +349,8 @@ export function saveDraft(input: any, ctx: any) {
   const phases = (input?.phases ?? []).map((p: any) => ({ phase: Number(p.phase), title: String(p.title || ''), focus: String(p.focus || ''), goals: (p.goals ?? []).map(String) }))
   if (phases.length !== 3) throw new Error(L(ctx, 'phases 要有三个阶段', 'phases must have three phases'))
   const { views, tasks } = itemSets(ctx)
-  const items = (input?.items ?? []).map((it: any) => cleanItem(ctx, it, phase, views, tasks))
-  if (!items.length) throw new Error(L(ctx, '至少要有开始阶段每周的事（items）', 'Add the weekly items for the starting phase'))
+  const items: any[] = [] // Weekly work is selected from current signals, never preplanned.
+
 
   const old = draftPlan(ctx)
   if (old) {
@@ -357,15 +358,10 @@ export function saveDraft(input: any, ctx: any) {
     ctx.db.delete('growth_plans', old.id)
   }
   const recommended = LEVELS.includes(input?.recommended) ? input.recommended : 'normal'
-  // 每周固定节奏：3~4 件每周都做的事（看谷歌数据、发 1 篇、跟进询盘…）
-  const weekly = (Array.isArray(input?.weekly) ? input.weekly : []).slice(0, 6).filter((w: any) => w?.title).map((w: any) => {
-    const a = w.action
-    if (a && a.kind === 'go' && !views.has(a.view)) throw new Error(L(ctx, `weekly 里没有「${a.view}」这个页面`, `No view "${a.view}" in weekly`))
-    if (a && a.kind === 'task' && !tasks.has(a.task)) throw new Error(L(ctx, `weekly 里没有「${a.task}」这个任务`, `No task "${a.task}" in weekly`))
-    return { who: w.who === 'ai' ? 'ai' : 'you', title: String(w.title), ...(a ? { action: a } : {}) }
-  })
+  const weekly: any[] = []
   const row = ctx.db.insert('growth_plans', {
     weekly: JSON.stringify(weekly),
+    focus: ['site','content','conversion'].includes(input.focus) ? input.focus : 'site',
     status: 'draft',
     start_phase: phase,
     stage_reason: String(input?.stage?.reason || ''),
@@ -410,6 +406,7 @@ export function activate(input: { level: Level; targets?: Record<string, number>
     baseline: JSON.stringify({ at: nowISO(), metrics: compute(ctx) }),
     start_date: start,
     activated_at: nowISO(),
+    checkpoint_at: new Date(Date.parse(start+'T09:00:00')+(Math.max(1,Number(d.start_phase)||1)*30-1)*DAY).toISOString(),
     updated_at: nowISO(),
   })
   return get({}, ctx)
@@ -558,7 +555,7 @@ export function get(_input: {}, ctx: any) {
   const due = pos && p.status === 'active' ? [30, 60, 90].find((d) => pos.day >= d && !checkpoints.some((c) => c.day === d) && d > ((Number(p.start_phase) || 1) - 1) * PHASE_DAYS) ?? null : null
   return {
     plan: {
-      id: p.id, status: p.status, summary: p.summary, start_date: p.start_date, start_phase: p.start_phase, stage_reason: p.stage_reason,
+      id: p.id, status: p.status, focus: p.focus || 'site', summary: p.summary, start_date: p.start_date, start_phase: p.start_phase, stage_reason: p.stage_reason,
       phases: parse(p.phases, []), options: parse(p.options, []), recommended: p.recommended, level: p.level, targets, baseline: base, checkpoints, chat_id: p.chat_id,
       weekly: parse(p.weekly, []),
     },
@@ -566,6 +563,7 @@ export function get(_input: {}, ctx: any) {
     progress,
     items,
     checkpoint_due: due,
+    board: growthBoard({},ctx),
     metrics: m,
   }
 }
@@ -589,9 +587,9 @@ export function mark(input: { id: string; status: '' | 'done' | 'skipped'; by?: 
 /** 这周还没做完的计划项（总览「今天要做的」用）；没有进行中的计划是空的 */
 export function thisWeek(_input: {}, ctx: any) {
   const g = get({}, ctx) as any
-  if (!g.plan || g.plan.status !== 'active' || !g.position) return { week: 0, day: 0, items: [], checkpoint_due: null }
-  const items = g.items.filter((i: any) => !i.status && i.week <= g.position.week)
-  return { week: g.position.week, day: g.position.day, items, checkpoint_due: g.checkpoint_due }
+  const board = growthBoard({},ctx)
+  return {week:g.position?.week||0,day:g.position?.day||0,items:board.items.filter((r:any)=>['pending','doing'].includes(r.status)).map((r:any)=>({...r,action:{kind:'go',view:'plan'}})),checkpoint_due:g.checkpoint_due,done:board.done,total:board.total}
+
 }
 
 // ---------- 检查点 ----------
@@ -617,7 +615,7 @@ export function checkpointContext(input: { day?: number }, ctx: any) {
     progress: g.progress,
     metrics: g.metrics,
     baseline: g.plan.baseline,
-    items: g.items.map((i: any) => ({ week: i.week, phase: i.phase, title: i.title, status: i.status, auto: i.auto })),
+    items: growthBoard({},ctx).items.map((i: any) => ({ week:i.week,title:i.title,status:i.status,change_id:i.change_id })),
     gsc: { ...gscHistory(ctx), top_pages: pages },
     keywords: kws.slice(0, 40).map((k) => ({ keyword: k.keyword, cluster: k.cluster, status: k.status, bucket: k.bucket, position: k.gsc_position || k.serp_position || null, impressions: k.gsc_impressions, page: k.gsc_page ? path(k.gsc_page) : k.target_page ? path(k.target_page) : '', review: k.review_verdict || '' })),
     leads: { since_start: leads.length, by_landing_page: byPage, by_source: byRef },
@@ -634,7 +632,7 @@ export function checkpointContext(input: { day?: number }, ctx: any) {
       return { total: b.length, live: b.filter((x) => x.status === 'live').length, applied: b.filter((x) => x.status === 'applied').length, planned: b.filter((x) => x.status === 'planned').length, lost: b.filter((x) => x.status === 'lost').length, by_kind: countBy(b, 'kind') }
     })(),
     changes: all(ctx, 'site_changes').filter((c) => c.status === 'reviewed').slice(-15).map((c) => ({ title: c.title, verdict: c.verdict, summary: c.summary })),
-    growth: all(ctx, 'growth_items').filter((x) => !x.status).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 10).map((x) => ({ kind: x.kind, title: x.title, next: x.next })),
+    growth: growthBoard({},ctx).backlog.slice(0,10),
     catalog: catalog(ctx),
   }
 }
@@ -673,8 +671,7 @@ export function saveCheckpoint(input: any, ctx: any) {
   if (![30, 60, 90].includes(day)) throw new Error(L(ctx, 'day 只能是 30 / 60 / 90', 'day must be 30 / 60 / 90'))
   const { views, tasks } = itemSets(ctx)
   const nextPhase = day / PHASE_DAYS + 1
-  const items = day < TOTAL_DAYS ? (input?.items ?? []).map((it: any) => cleanItem(ctx, it, nextPhase, views, tasks)) : []
-  if (day < TOTAL_DAYS && !items.length) throw new Error(L(ctx, '要给下一阶段每周的事（items）', 'Add the weekly items for the next phase'))
+  const items: any[] = [] // Checkpoints adjust targets and focus, not weekly assignments.
   const cps = parse<any[]>(p.checkpoints, []).filter((c) => c.day !== day)
   cps.push({
     day, at: nowISO(), metrics: compute(ctx),
@@ -685,6 +682,8 @@ export function saveCheckpoint(input: any, ctx: any) {
   const patch: Record<string, unknown> = { checkpoints: JSON.stringify(cps), updated_at: nowISO() }
   if (input?.targets) patch.targets = JSON.stringify({ ...parse(p.targets, {}), ...cleanTargets(ctx, input.targets) })
   if (input?.phases) patch.phases = JSON.stringify(input.phases)
+  if (['site','content','conversion'].includes(input.focus)) patch.focus = input.focus
+  patch.checkpoint_at = day >= TOTAL_DAYS ? '' : new Date(Date.parse(p.start_date+'T09:00:00')+(day+30-1)*DAY).toISOString()
   if (day >= TOTAL_DAYS) patch.status = 'done'
   ctx.db.update('growth_plans', p.id, patch)
   // 下一阶段还没做的旧计划项换成新的（做完的留着）
@@ -774,4 +773,10 @@ export function keywordMap(_input: {}, ctx: any) {
   const by: Record<string, number> = Object.fromEntries(STAGES.map((s) => [s, 0]))
   for (const r of rows) by[r.stage]++
   return { rows, by_stage: by, leads_since: since }
+}
+
+export function setFocus(input: {focus:string},ctx:any){
+  if(!['site','content','conversion'].includes(input.focus))throw Error('Invalid focus')
+  const p=activePlan(ctx);if(!p)throw Error('No active plan')
+  ctx.db.update('growth_plans',p.id,{focus:input.focus,updated_at:nowISO()});return {ok:true}
 }

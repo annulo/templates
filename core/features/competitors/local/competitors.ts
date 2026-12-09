@@ -1,12 +1,12 @@
 import { L } from './_i18n'
-import { profile, projectBrief } from './_ai'
+import { askJSON, profile, projectBrief } from './_ai'
 import { originsJson } from '../lib/origins'
 
 // 手机上也能看、能标已读、能删：只用 ctx.db
 export const cloud = ['list', 'markSeen', 'remove', 'pause', 'reports', 'suggestContext', 'saveSuggestions', 'reject', 'week', 'analysisContext']
 
 // 要读外网的：手机上点了转给电脑上开着的 Annulo 跑
-export const remote = ['scan', 'add', 'toTopic', 'pages', 'accept']
+export const remote = ['scan', 'add', 'toTopic', 'pages', 'accept', 'judge']
 
 // 竞品监控：每天读一次竞品网站的 sitemap，盯它新上了哪些产品页、博客、落地页。
 //
@@ -21,7 +21,8 @@ export const remote = ['scan', 'add', 'toTopic', 'pages', 'accept']
 //   competitors.saveSuggestions({ items })     助手找到的候选：[{ url, name, kind, reason, evidence? }]，已经有的域名跳过
 //   competitors.accept({ id })、competitors.reject({ id })   推荐的加进监控（马上读一次）/ 不要（记着，下次不再推荐）
 //   competitors.add({ url, name? })            手动加一个竞品（加完马上读一次）
-//   competitors.scan({ id? })                  读 sitemap（定时任务每天一次；id 只读这一个）
+//   competitors.scan({ id? })                  读 sitemap（定时任务每天一次；id 只读这一个）；读完顺带 judge（每周最多一次）
+//   competitors.judge({ force?, ids? })        新页面值不值得跟：规则筛 + 每周一次模型批量判断（relevance / intent / follow / value_reason），增长计划只收 high 且要跟的
 //   competitors.pages({ id, kind?, limit? })   现在 sitemap 里的页面（按类型），给助手做总览、规格对比用
 //   competitors.toTopic({ page_id })           新发现转成选题（读一下页面标题）
 //   competitors.markSeen({ ids? })             标成看过（不给 ids 就是全部）
@@ -41,6 +42,8 @@ const MAX_URLS = 8000
 const MAX_NEW_PER_SCAN = 300 // 改版、换域名时一下冒出几千个「新页面」，只记前这么多
 const META_PER_SCAN = 30 // 一次最多给几个新页面读标题、描述
 const RECENT = 10 // 最近更新的几个页面（按 sitemap 的 lastmod）
+const BURST = 30 // 一家一次冒出这么多新页面：当成改版或批量上新，整批标 burst，不逐页进增长计划
+const JUDGE_MAX = 40 // 每周一次让模型判断价值，最多这么多页（规则先筛掉的不算）
 
 type Competitor = {
   id: string; name: string; url: string; host: string; reason?: string; source?: string; status?: string; kind?: string; evidence?: string
@@ -352,6 +355,9 @@ export async function scan(input: { id?: string; browser?: boolean }, ctx: any) 
       const { sitemaps, urls } = await crawl(c, ctx, !!input?.browser)
       const known = new Set(parse<string[]>(c.known, []))
       const baseline = !c.baseline_at
+      // 同一页的其他语言版本早就见过（比如加了 /it/ 整站翻译）：不算新页面，只记指纹
+      const seenKeys = new Set(urls.filter((u) => known.has(fp(u.loc))).map((u) => pageKey(u.loc)))
+      const inserted: string[] = []
       const t = nowISO()
       let added = 0
       let metas = 0
@@ -363,14 +369,16 @@ export async function scan(input: { id?: string; browser?: boolean }, ctx: any) 
         known.add(f)
         if (baseline || added >= MAX_NEW_PER_SCAN) continue
         const key = pageKey(u.loc)
-        if (keys.has(key)) continue
+        if (keys.has(key) || seenKeys.has(key)) continue
         keys.add(key)
         // 新页面读出标题和描述：列表上不再只有网址
         const m = metas < META_PER_SCAN ? (metas++, await metaOf(u.loc, ctx)) : { title: '', description: '' }
-        ctx.db.insert('competitor_pages', { competitor_id: c.id, url: u.loc, kind: kindOf(u.loc), lastmod: u.lastmod ?? '', first_seen: t, last_seen: t, is_new: true, seen: false, ...(m.title ? { title: m.title } : {}), ...(m.description ? { description: m.description } : {}) })
+        inserted.push(ctx.db.insert('competitor_pages', { competitor_id: c.id, url: u.loc, kind: kindOf(u.loc), lastmod: u.lastmod ?? '', first_seen: t, last_seen: t, is_new: true, seen: false, ...(m.title ? { title: m.title } : {}), ...(m.description ? { description: m.description } : {}) }).id)
         added++
       }
       found += added
+      // 一次冒出很多：多半是改版、换结构或批量上新，整批合成一条看，不逐页判断、不逐页进增长计划
+      if (inserted.length >= BURST) for (const id of inserted) ctx.db.update('competitor_pages', id, { burst: true })
       const counts: Record<string, number> = { product: 0, blog: 0, landing: 0, other: 0 }
       for (const u of urls) counts[kindOf(u.loc)]++
       const recent = await recentOf(c, urls, ctx)
@@ -383,7 +391,96 @@ export async function scan(input: { id?: string; browser?: boolean }, ctx: any) 
       ctx.db.update('competitors', c.id, { error: e.message, scanned_at: nowISO(), updated_at: nowISO() })
     }
   }
-  return { competitors: comps.length, imported, new_pages: found, ...(errors.length ? { errors } : {}) }
+  // 每周一次判断新页面值不值得跟（规则 + 一次模型）；没新页面、7 天内判断过就跳过，不花额度
+  let judged: any = null
+  try {
+    judged = await judge({}, ctx)
+  } catch (e: any) {
+    errors.push(L(ctx, `判断新页面价值失败：${e.message}`, `Judging new pages failed: ${e.message}`))
+  }
+  return { competitors: comps.length, imported, new_pages: found, ...(judged?.judged ? { judged: judged.judged } : {}), ...(errors.length ? { errors } : {}) }
+}
+
+// ---- 新页面值不值得跟（2026-12-07）：先用规则筛，剩下的每周让模型批量判断一次 ----
+//
+// 规则（不用模型）：改版批量（burst）、不是产品/指南/落地页的、我们已经有同主题页面的，直接定为不跟；
+// 需求：我们 GSC 里有没有和标题对得上的搜索词曝光（search_pages 的 top_queries）。
+// 模型：只看剩下的，按项目定位判断相关度（high/medium/low）、买家意图、怎么跟（new 写新内容 / improve 补到已有页面 / none 不跟），一句理由。
+// 增长计划只收 relevance=high 且要跟（new / improve）的；其余留在竞品监控页。拿不到竞品的排名和流量，不编。
+
+const STOP = new Set('the and for with from your our how what why best guide top vs to of in on a an is are by at as or'.split(' '))
+const words = (s: string) => new Set(String(s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter((w) => w.length > 2 && !STOP.has(w)))
+const overlap = (a: Set<string>, b: Set<string>) => {
+  if (!a.size || !b.size) return 0
+  let n = 0
+  for (const w of a) if (b.has(w)) n++
+  return n / Math.min(a.size, b.size)
+}
+const tableRows = (ctx: any, t: string): any[] => {
+  try {
+    return ctx.db.query(t, { limit: 2000 }).list ?? []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 判断新发现页面的价值。force 不管 7 天间隔；ids 只判断这几页（页面上手动重判）。
+ * 返回 { judged, skipped }：judged 是这次写了结论的页数
+ */
+export async function judge(input: { force?: boolean; ids?: string[] }, ctx: any) {
+  const pages: any[] = (ctx.db.query('competitor_pages', { where: { is_new: true }, limit: 2000 }).list as any[]).filter((p) => !p.removed_at && !p.topic_id)
+  const todo = pages.filter((p) => (input?.ids?.length ? input.ids.includes(p.id) : !p.judged_at))
+  if (!todo.length) return { judged: 0, skipped: 'nothing new' }
+  const last = pages.map((p) => String(p.judged_at || '')).sort().pop() || ''
+  if (!input?.force && !input?.ids?.length && last && Date.now() - Date.parse(last) < 7 * 86400000) return { judged: 0, skipped: 'judged this week' }
+  const t = nowISO()
+  // 我们已经有的：网站文章、落地页、选题、关键词主题、GSC 页面里的标题和搜索词
+  const own = [
+    ...tableRows(ctx, 'articles').map((a) => a.title),
+    ...tableRows(ctx, 'landing_pages').map((l) => l.title || l.goal),
+    ...tableRows(ctx, 'topics').filter((x) => x.status !== 'dropped').map((x) => x.title),
+    ...tableRows(ctx, 'keywords').map((k) => k.cluster || k.keyword),
+  ].filter(Boolean).map((x) => ({ text: String(x), w: words(String(x)) }))
+  const queries: { q: Set<string>; imp: number }[] = []
+  for (const sp of tableRows(ctx, 'search_pages')) for (const q of parse<any[]>(sp.top_queries, [])) queries.push({ q: words(q.query || q.q || ''), imp: Number(q.impressions || 0) })
+  // 老数据没有 burst 标记：同一家同一天冒出 BURST 个以上的，也当成批量
+  const perDay = new Map<string, number>()
+  for (const p of pages) perDay.set(`${p.competitor_id}|${String(p.first_seen).slice(0, 10)}`, (perDay.get(`${p.competitor_id}|${String(p.first_seen).slice(0, 10)}`) ?? 0) + 1)
+  const llm: any[] = []
+  let judged = 0
+  for (const p of todo) {
+    const w = words(`${p.title || ''} ${decodeURIComponent(String(p.url).split('/').filter(Boolean).pop() || '')}`)
+    const covered = own.find((o) => overlap(w, o.w) >= 0.6)
+    const demand = queries.filter((q) => overlap(w, q.q) >= 0.6).reduce((n, q) => n + q.imp, 0)
+    let rule = ''
+    if (Date.now() - Date.parse(p.first_seen || t) > 30 * 86400000 && !input?.ids?.length) rule = L(ctx, '30 天前的发现，不再判断', 'Found over 30 days ago; not judged')
+    else if (p.burst || (perDay.get(`${p.competitor_id}|${String(p.first_seen).slice(0, 10)}`) ?? 0) >= BURST) rule = L(ctx, '改版或批量上新的一部分，整批看', 'Part of a bulk change; review the batch as a whole')
+    else if (!['product', 'blog', 'landing'].includes(p.kind)) rule = L(ctx, '不是产品、指南或落地页', 'Not a product, guide or landing page')
+    else if (covered) rule = L(ctx, `我们已经有同主题的：${covered.text}`, `We already cover it: ${covered.text}`)
+    if (rule) {
+      ctx.db.update('competitor_pages', p.id, { relevance: 'low', follow: 'none', value_reason: rule, demand, covered_by: covered?.text || '', judged_at: t })
+      judged++
+    } else llm.push({ p, demand })
+  }
+  if (llm.length) {
+    const batch = llm.sort((a, b) => b.demand - a.demand).slice(0, JUDGE_MAX)
+    const list = batch.map(({ p, demand }, i) => `${i + 1}. [${p.kind}] ${p.title || ''} | ${p.url}${p.description ? ` | ${String(p.description).slice(0, 160)}` : ''}${demand ? ` | 我们相关搜索词曝光 ${demand}` : ''}`).join('\n')
+    const out = await askJSON<any[]>(ctx, L(ctx,
+      '你在帮一家公司判断竞品新上的页面值不值得跟进。只根据给出的项目定位和页面信息判断，不编造排名、流量。',
+      'You help a company decide whether new competitor pages are worth following. Judge only from the business brief and page info given; never invent rankings or traffic.'),
+      `${projectBrief(profile(ctx))}\n\n${L(ctx, '竞品新页面', 'New competitor pages')}:\n${list}\n\n${L(ctx,
+        '对每一页返回一个对象，按编号顺序组成数组：{ "n": 编号, "relevance": "high|medium|low"（和我们的业务、目标买家相关吗）, "intent": "buy|compare|inspire|other"（买家意图：采购选供应商 / 选型比较 / 找灵感 / 其他）, "follow": "new|improve|none"（写新内容 / 补到我们已有页面 / 不跟）, "reason": "一句理由，界面语言" }。面向普通消费者的灵感内容、和我们品类无关的，relevance 给 low。',
+        'Return an array in order, one object per page: { "n": number, "relevance": "high|medium|low" (relevant to our business and target buyers?), "intent": "buy|compare|inspire|other", "follow": "new|improve|none" (new content / improve an existing page / skip), "reason": "one sentence" }. Consumer inspiration content or unrelated categories get relevance low.')}`)
+    for (const r of Array.isArray(out) ? out : []) {
+      const hit = batch[Number(r?.n) - 1]
+      if (!hit) continue
+      const rel = ['high', 'medium', 'low'].includes(r.relevance) ? r.relevance : 'low'
+      ctx.db.update('competitor_pages', hit.p.id, { relevance: rel, intent: String(r.intent || 'other'), follow: ['new', 'improve', 'none'].includes(r.follow) ? r.follow : 'none', value_reason: String(r.reason || '').slice(0, 300), demand: hit.demand, judged_at: t })
+      judged++
+    }
+  }
+  return { judged, waiting: Math.max(0, llm.length - JUDGE_MAX) }
 }
 
 type Recent = { url: string; kind: string; lastmod: string; title: string; description: string }
