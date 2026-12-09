@@ -2,6 +2,10 @@
 # Annulo 的升级卡片按界面语言从这里取（没有这种语言用 en）；git tag 的说明只写英文，文件里没有这一版时才用它。
 # Upgrade notes, newest first: each entry has a version plus one note per language (zh, en, … add more as needed).
 
+- version: 0.36.0
+  zh: "新增 Google 搜索、收录和网址详情页；AI 说错的地方可以一直跟到它改口。"
+  en: "New Google Search, indexing and URL detail pages; follow AI brand errors until the AI corrects itself."
+
 - version: 0.35.6
   zh: "修复 Google 授权失败时仍显示数据已连接的问题。"
   en: "Fix data connections appearing complete after Google authorization fails."
