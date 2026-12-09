@@ -1,0 +1,153 @@
+{
+  "name": "增长机会",
+  "desc": "增长计划唯一事项来源；保留历史、草稿、对话、每周安排和复查结果",
+  "json_schema": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "description": "事项去重键，包含渠道与来源；旧键保留 ID 升级"
+      },
+      "kind": {
+        "type": "string",
+        "description": "technical / indexing / low_ctr / striking / decay / brand / new_content / retry / legacy"
+      },
+      "area": {
+        "type": "string",
+        "description": "site / content / conversion；历史值保留兼容"
+      },
+      "priority": {
+        "type": "string",
+        "description": "high / medium / low"
+      },
+      "score": {
+        "type": "number",
+        "description": "排序用的分数，越大越靠前"
+      },
+      "title": {
+        "type": "string",
+        "description": "一句话：发现了什么"
+      },
+      "why": {
+        "type": "string",
+        "description": "依据：数据和为什么值得做"
+      },
+      "next": {
+        "type": "string",
+        "description": "下一步做什么"
+      },
+      "action": {
+        "type": "string",
+        "description": "下一步的动作 JSON：{kind: go, view, params} 去哪个页面 / {kind: task, task, input} 交给助手的任务"
+      },
+      "value": {
+        "type": "number",
+        "description": "这件事涉及的数量（询盘数、页面数…）；忽略后数量变多了会再出现"
+      },
+      "status": {
+        "type": "string",
+        "description": "pending / doing / waiting（已上线，等数据）/ done / dismissed；旧空状态兼容 pending"
+      },
+      "status_value": {
+        "type": "number",
+        "description": "标记时的数量"
+      },
+      "status_week": {
+        "type": "string",
+        "description": "标记时是哪一周（这周周一的日期）"
+      },
+      "seen": {
+        "type": "boolean",
+        "description": "用户看过了（去掉「新」标识）"
+      },
+      "first_seen": {
+        "type": "string",
+        "description": "第一次出现的时间 ISO8601"
+      },
+      "scanned_at": {
+        "type": "string",
+        "description": "最近一次算出它的时间 ISO8601"
+      },
+      "channel_id": {
+        "type": "string"
+      },
+      "page": {
+        "type": "string"
+      },
+      "ref_id": {
+        "type": "string"
+      },
+      "ref_table": {
+        "type": "string"
+      },
+      "week": {
+        "type": "string"
+      },
+      "chat_id": {
+        "type": "string"
+      },
+      "batch_id": {
+        "type": "string"
+      },
+      "change_id": {
+        "type": "string"
+      },
+      "topic_id": {
+        "type": "string"
+      },
+      "landing_id": {
+        "type": "string"
+      },
+      "recommendation": {
+        "type": "string"
+      },
+      "brief": {
+        "type": "string"
+      },
+      "formula": {
+        "type": "string"
+      },
+      "evidence": {
+        "type": "string"
+      },
+      "target_queries": {
+        "type": "string"
+      },
+      "question_ids": {
+        "type": "string"
+      },
+      "retry_note": {
+        "type": "string"
+      },
+      "legacy_id": {
+        "type": "string"
+      },
+      "resolved_at": {
+        "type": "string"
+      },
+      "updated_at": {
+        "type": "string"
+      },
+      "estimated_clicks": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "critical": {
+        "type": "boolean"
+      },
+      "active_signal": {
+        "type": "boolean"
+      },
+      "manual": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "key",
+      "kind",
+      "title"
+    ]
+  }
+}

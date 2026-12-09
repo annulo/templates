@@ -1,0 +1,39 @@
+{
+  "name": "search_query_daily",
+  "desc": "有曝光的网页×搜索词×国家×设备×日期，滚动16个月；Google 匿名词不返回",
+  "json_schema": {
+    "type": "object",
+    "properties": {
+      "channel_id": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string"
+      },
+      "page": {
+        "type": "string"
+      },
+      "query": {
+        "type": "string"
+      },
+      "country": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "clicks": {
+        "type": "number"
+      },
+      "impressions": {
+        "type": "number"
+      },
+      "ctr": {
+        "type": "number"
+      },
+      "position": {
+        "type": "number"
+      }
+    }
+  }
+}

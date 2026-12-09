@@ -62,19 +62,27 @@ sitemap 比 300 多时各类页面（路径第一段：product、products、blog
 `audit.samples` 给每页一个 `outline`（H1~H3 按页面顺序）：只看 H1、H2 列表看不出「某段没有 H2、它的 H3 挂到上一段下面」。
 来源：2026-11-16 给 Pofung 改首页时的诊断，改完的首屏是「Italian-Style Furniture Manufacturer in Foshan, China」+ 一句品牌定义句 + 两个按钮，数字条（创立年份、人数、款数、起订量、质保）紧接在首屏下面。
 
-## 谷歌收录
+## 谷歌收录（2026-12 第 1 步）
 
-`_audit_index.ts`：关联了 Search Console（`channels.gsc_property`）的正式站点，体检时用网址检查（URL Inspection，`webmasters.readonly` 就能用）查页面有没有被 Google 收录，每页一条存 `index_status`。
-- 配额每个属性每天 2000 次：每次最多查 80 页；GSC 里有曝光的页面直接算已收录，7 天内查过的不重查，先查从没查过的、再查最久没查的，几次体检轮完全站；
-- `coverageState` 归成几类：indexed、crawled（抓了没收录，high：内容薄或重复）、discovered（发现了没抓：链接少、站慢）、unknown（Google 不知道）、duplicate（Google 认了别的页面当正式版）、alternate（按 canonical 正常排除，不算问题）、excluded（其他）。
-  每类记成一个体检问题 `index_*`；再看 Search Console 里提交过 sitemap 没有、有没有错误（`sitemap_unsubmitted`、`sitemap_errors`）。sitemap 接口的 `contents[].indexed` 谷歌已经不填了（总是 0），不用；
-- 这次没查成（没关联、读失败、预览地址）时，已有的收录问题原样留着，不标成已解决。
+收录采集已移到独立 `indexqueue.run` 每日队列；体检 `_audit_index.indexChecks` 只读 `index_status`，不消耗 URL Inspection 配额，不再产生 `index_crawled` 等收录问题。站点地图未提交和错误仍是技术问题。历史问题不会作为新检查结果重复产生。
+
+详见 [搜索数据与收录队列](search-data.md)。有曝光不能推断当前已收录；未查过的页面是未知，失败保留最后一次有效检查时间。
+
+## noindex 与按页忽略
+
+`audit.pageType` 先按路径和标题判断 home/product/solution/article/category/utility/unknown。sitemap 中或历史有曝光的页面 noindex 为 high；其次产品、解决方案、文章、首页、分类为 high；感谢、隐私条款、搜索、标签分页、登录购物车为 utility，不报告；无法判断为 medium（`noindex_review`）。sitemap/曝光证据优先于功能页规则。
+
+类型存 `index_status.page_type/type_source/needs_classification`。助手接口 `audit.classifyPage({channel_id,page,type})` 保存人工判定；后续规则不覆盖 assistant 来源。本阶段不自动调用助手。
+
+严重规则只保留页面打不开、应收录页面 noindex、canonical 指向首页、AI 搜索爬虫整站禁止。缺标题降为 medium。
+
+`audit.ignorePage({id,page,undo?})` 只忽略该问题的指定网址，保存在 `site_issues.ignored_pages`；最后一个网址忽略后才将整条状态置 ignored。后续新增受影响网址重新显示。旧整类 ignored 在下次体检迁移为当时那批网址，不延续到新网址。网站检查展开每条问题可按页忽略/恢复。
 
 ## SEO 报告
 
 网站检查页的「SEO 报告」标签（`components/SeoReport.tsx`，数据是 `audit.report`），只给自己看，不做导出：
-- 总分和四类得分（`audit.ts` 的 `CATEGORY`：技术、页面、内容、AI 可读，同一套扣分只算这一类，存 `audit_runs.categories`）；
-- 谷歌收录概况（`audit_runs.index`）、最近 28 天搜索表现（`search_pages`：差一点进首页、点击率偏低的页面数，点了去谷歌排名）；
+- 技术检查和 AI 全站审查仍展示总分和四类得分（`audit.ts` 的 `CATEGORY`：技术、页面、内容、AI 可读，同一套扣分只算这一类，存 `audit_runs.categories`）；
+- 收录与搜索表现已拆到「Google 收录」「Google 搜索」，报告不再重复展示这两块；
 - 全站建议：没处理的问题按「要做的一件事」归组（`GROUPS`：收录、坏链、内容、站内链接、页面、速度、多语言、AI），按严重程度 × 涉及页面占比 × 组权重排序（收录 2、坏链 1.5：它们挡住整站）。文案在 messages 的 `audit.sg_<key>`；
 - AI 全站审查：「让 AI 审查全站」按任务 `tasks/seo-review.md` 开对话。`audit.samples` 每类页面挑几页（第一页、中间、最后，有曝光的优先，最多 24 页）现读，给标题、描述、H1/H2、自己的词数、套话占比、结构化数据、正文开头和谷歌数据；
   助手照任务里的清单逐类读、对照产品资料，把规则查不出的问题用 `audit.saveFindings` 记进 `site_issues`（check 是 `ai.<类>.<名字>`，和规则问题一个清单、一样修；规则体检不会把它们标成已解决，下次审查没再提到才算），

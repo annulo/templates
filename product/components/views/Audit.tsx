@@ -1,3 +1,4 @@
+import { openUrl } from '../UrlDrawer'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, ExternalLink, RotateCw, Rocket } from 'lucide-react'
 import AskButton from '../AskButton'
@@ -68,7 +69,7 @@ export default function Audit({ ctx, params, setParam }: { ctx: Ctx; params: Rec
     Promise.all([dbList('audit_runs'), dbList('site_issues'), dbList('site_changes').catch(() => [] as SiteChange[])])
       .then(([r, i, c]) => {
         setRuns(newestFirst(r.filter((x) => x.channel_id === channel.id)))
-        setIssues(i.filter((x) => x.channel_id === channel.id))
+        setIssues(i.filter((x) => x.channel_id === channel.id && !x.check.startsWith('index_')))
         const by: Record<string, SiteChange> = {}
         for (const x of c.filter((x) => x.kind === 'issue_fix').sort((a, b) => Date.parse(a.live_at) - Date.parse(b.live_at))) by[x.ref_id] = x
         setChanges(by)
@@ -340,25 +341,18 @@ function IssueRow({ i, change, ctx, channelLabel, kind, onChanged }: { i: SiteIs
               {tr('audit.fix_one_btn')}
             </AskButton>
           )}
-          {i.status === 'ignored' ? (
-            <Button variant="ghost" size="sm" onClick={() => setStatus('open')} className="text-muted-foreground">
-              {tr('audit.restore')}
-            </Button>
-          ) : i.status === 'open' ? (
-            <Button variant="ghost" size="sm" onClick={() => setStatus('ignored')} className="text-muted-foreground" title={tr('audit.ignore_title')}>
-              {tr('audit.ignore')}
-            </Button>
-          ) : null}
+
         </div>
       </div>
       {open && pages.length > 0 && (
         <ul className="space-y-1 px-4 pb-3 pl-[68px]">
           {pages.map((p) => (
             <li key={p}>
-              <a href={p} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-muted-foreground hover:text-primary-text">
+              <button onClick={() => openUrl(i.channel_id, p)} className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs text-muted-foreground hover:text-primary-text">
                 <span className="truncate">{p}</span>
                 <ExternalLink className="size-3 shrink-0" />
-              </a>
+              </button>
+              <RunButton inline fn="audit.ignorePage" input={{ id: i.id, page: p, undo: JSON.parse((i as any).ignored_pages || (i.status === 'ignored' ? i.pages : '[]')).includes(p) }} onDone={onChanged} variant="ghost">{JSON.parse((i as any).ignored_pages || (i.status === 'ignored' ? i.pages : '[]')).includes(p) ? tr('audit.restore') : tr('audit.ignore')}</RunButton>
             </li>
           ))}
         </ul>

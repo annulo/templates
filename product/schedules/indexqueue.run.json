@@ -1,0 +1,5 @@
+{
+  "fn": "indexqueue.run",
+  "every": "1d",
+  "name": "检查 Google 收录队列"
+}

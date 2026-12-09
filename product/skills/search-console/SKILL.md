@@ -3,6 +3,16 @@ name: search-console
 description: 搜索表现和改站复查：独立站在 Google 搜索里的点击、曝光、排名（Search Console，本机函数 gsc.*，表 search_pages、search_daily），找出点击率偏低的页面改标题和描述、差一点上首页的页面补内容，有搜索需求没页面的词进选题；上线过的改动（体检修复、新文章、改标题）17 天后自动对比前后数据（review.*，表 site_changes）。用户说「GSC」「Search Console」「搜索表现」「点击率」「排名」「关键词」「改标题」「补内容」「改完有没有效果」「复查」「挖关键词」「长尾词」时用它。
 ---
 
+## 2026-12 数据页与收录变更（优先于下面旧工作流说明）
+
+- 数据入口是「Google 搜索」「Google 收录」；关键词/外链独立入口，增长计划暂不改。
+- 收录用 `indexqueue.run({channel_id?})` 每日独立队列、`indexqueue.inspect({channel_id,page})` 单页现查；有曝光不代表已收录，体检只读缓存，不重复报未收录问题。
+- `gsc.range` 支持 page/query/country/device AND 筛选，返回 tables/previous_tables；Google 匿名搜索词不返回，不能承诺全部搜索词。
+- 明细新表 `search_query_daily` 和检查点 `search_sync_days`，滚动 16 个月，首次历史逐日回填；每次检查趋势在 `index_runs`。
+- `audit.ignorePage({id,page,undo?})` 按页忽略；`audit.classifyPage({channel_id,page,type})` 保存无法由规则确定的页面类型。未知类型不要直接判严重 noindex。
+- 网址详情用 `url_detail.get({channel_id,page})`，搜索词另用带 page 的 `gsc.range`。页面提供 CSV（BOM）和 Excel 导出。
+- 完整字段、容量与配额见 `docs/search-data.md`、`docs/site-audit.md`。
+
 # 搜索表现（GSC）和改站复查
 
 页面：后台左侧「SEO 与关键词」，里面几个 tab：谷歌排名、关键词（按主题：一个主题一个页面，阶段、下一步）、流量下滑、效果追踪（外贸、产品运营还有外链）。GA4 访问数据在「网站访问」页的「GA4 访问数据」tab。
@@ -18,8 +28,8 @@ description: 搜索表现和改站复查：独立站在 Google 搜索里的点�
 
 ## 数据
 
-- `annulo run gsc.sync --input '{"channel_id":"…","manual":true}'`：拉最近 28 天（结束日是 3 天前，GSC 有延迟）和上一个 28 天的页面数据、曝光前 50 的页面的主要搜索词，写进 `search_pages`（每个渠道每个页面一行）；
-  同时按天拉最近 180 天写进 `search_daily`（每个渠道每天一行；已有的日期只更新最近 7 天，更早的留着当历史），
+- `annulo run gsc.sync --input '{"channel_id":"…","manual":true}'`：拉最近 28 天（结束日是 3 天前，GSC 有延迟）和上一个 28 天的页面数据、页面的主要搜索词，写进 `search_pages`（每个渠道每个页面一行）；
+  同时按天拉最近 16 个月写进 `search_daily`（每个渠道每天一行；已有的日期只更新最近 7 天，更早的留着当历史），
   并把「有搜索需求、没有页面」的词加进选题（见下面）。返回里的 `new_topics` 是这次新加了几个选题。
   定时任务每天跑一次（`schedules/gsc.sync.json`）；不带 `manual` 时没连 Google 会安静地跳过。
 - `annulo run gsc.summary --input '{}'`：项目近 28 天点击、曝光、点击率、平均排名（按曝光加权）和上一周期（全站原始口径）。
@@ -49,21 +59,11 @@ description: 搜索表现和改站复查：独立站在 Google 搜索里的点�
 
 回答「搜索表现怎么样」「哪些词带来流量」这类问题，用 `db_query` / `db_aggregate` 查 `search_pages`、`search_daily`，或者跑 gsc.summary，不要自己调 GSC 接口。
 
-## 改标题和描述的流程
+## 增长计划中的改站流程
 
-1. 页面上点「生成标题和描述」= 按任务 `tasks/search-meta.md` 开一段对话交给你：`gsc.pageContext` 读页面现有的 title / description 和它的搜索词，按写法写一版建议，`gsc.saveSuggestion` 存进 `search_pages.suggestion`（这一步只存建议，不改站）。
-2. 用户点「交给助手改站」，你收到带着 search_pages id、页面和建议的一句话：
-   - 按 websites skill 的「改站代码」把渠道站点拉到 `$HOME/.shuttle/sites/<site_id>`，只改这个页面的 `<title>` 和 meta description（creght 站点在页面的 metadata / head 里，见 creght skill），不动正文和别的页面；
-   - `creght push` 推预览，把 `search_pages` 这条的 `status` 改成 `fixing`（update 传完整 body），告诉用户去预览确认；**不要 publish**。
-3. 用户发布后在页面上点「已上线，开始复查」= `review.track({ kind: 'search_meta', ref_id, channel_id })`，status 变成 `live`，进改动复查。
+带 plan 模块（产品运营/外贸）：Google 搜索、关键词页发现机会先 growth.add 加到本周要做；同主题复用一个事项。执行 tasks/batch-improve.md，在同一段对话批量保存草稿、用户勾选、推预览、等用户确认后发正式站、batch.verifyLive 自动登记。沿用 user/prompts 优先的 search-meta / search-expand / refresh-page 写法。新内容由用户选择文章或落地页，保留 origins 和目标词。
 
-## 补内容的流程（striking_distance）
-
-1. 页面上点「补内容」= 按任务 `tasks/search-expand.md` 开一段对话交给你：`gsc.pageContext`（`related: true`）读页面的标题、H1、正文、小标题、非品牌搜索词和同渠道相关的页面，写一份要点，`gsc.saveBrief` 存进 `search_pages.expand_brief`：
-   `{ gaps（没回答好的搜索意图）, sections: [{ heading, what }], faq, internal_links: [{ from, anchor }]（哪些站内页面该加链接指过来）, summary }`。
-2. 用户点「交给助手改页面」，你收到带着页面 URL、site_ref、要点全文的一句话：
-   - 按 websites skill 的「改站代码」把渠道站点拉到 `$HOME/.shuttle/sites/<site_id>`，按要点改这个页面的内容（加小节、FAQ），在要点列的页面里加内链；**不改页面 URL**，不编造页面和项目资料里没有的事实；
-   - `creght push` 推预览，把这条 search_pages 的 status 改成 `fixing`，告诉用户去预览确认；**不要 publish**。用户发布后在页面上点「已上线，开始复查」（`review.track` 的 kind 是 `search_content`）：复查从真正上线的时间算起。
+不带 plan（creator）：仍用 search-meta/search-expand 的建议、预览和发布流程；上线由 review.track 记录。
 
 ## 改站复查（site_changes）
 
@@ -71,8 +71,8 @@ description: 搜索表现和改站复查：独立站在 Google 搜索里的点�
 
 - 体检：`audit.run` 发现之前的问题没了（标成 fixed）时记一条 `issue_fix`（体检用的是预览地址、站点还没发布时不记）；
 - 文章：第一次发到一个网站成功时记一条 `article`（`local/_publish.ts` 的 `publishTo`）；
-- 改标题描述：用户点「已上线」时记 `search_meta`；
-- 补内容：用户上线后点「已上线，开始复查」记 `search_content`（和 `search_meta` 一样对比这个页面前后的点击、排名）。
+- 改标题描述：batch.verifyLive 核验正式站后自动记 `search_meta`；
+- 补内容：batch.verifyLive 核验正式站后自动记 `search_content`（和 `search_meta` 一样对比这个页面前后的点击、排名）。
 - 其他改动（你改了站、用户发布了）要进复查：`annulo run review.track --input '{"kind":"issue_fix","ref_id":"<相关记录 id>","channel_id":"…","title":"一句话说改了什么","pages":["https://…"],"live_at":"上线时间 ISO8601"}'`。同一个 ref 已有等数据的就不会重复建。
 
 `review.check` 每天 9 点跑（也可以 `--input '{"id":"…"}'` 立刻复查某一条），口径写在 `local/review.ts` 开头：
@@ -82,3 +82,5 @@ description: 搜索表现和改站复查：独立站在 Google 搜索里的点�
 - 样本太少（前后加起来点击或 PV < 10）是 `no_data`。
 
 结论是统计上的粗判断，同期还有别的因素（季节、别的改动、算法更新）。给用户讲复查结果时说清楚是前后对比，不要说成因果。
+
+带 plan 的改动自动回写统一事项。新内容追加目标词在具体页面的首次曝光、原 AI 问题同引擎开始引用该页；无观测不当零。没效果返回候选，建议换一种改法，数据不足先补观测。

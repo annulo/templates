@@ -107,6 +107,10 @@
       "marketing_plan_id": {
         "type": "string",
         "description": "原营销计划记录 ID"
+      },
+      "growth_item_id": {
+        "type": "string",
+        "description": "统一增长事项，文章上线后回写状态"
       }
     },
     "required": [

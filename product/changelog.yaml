@@ -1,3 +1,7 @@
+- version: 0.49.0
+  zh: "新增 Google 搜索、收录和网址详情页；增长计划改成按「谁该动手」排，改动先推预览、你确认再上线。"
+  en: "New Google Search, indexing and URL detail pages; the growth plan now shows what needs you first, and changes go to preview before you approve them."
+
 - version: 0.48.6
   zh: "修复 Google 授权失败时仍显示数据已连接的问题。"
   en: "Fix data connections appearing complete after Google authorization fails."

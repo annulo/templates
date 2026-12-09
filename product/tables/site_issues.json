@@ -39,6 +39,10 @@
       "updated_at": {
         "type": "string",
         "description": "更新时间 ISO8601"
+      },
+      "ignored_pages": {
+        "type": "string",
+        "description": "按页忽略的 URL JSON 数组；不忽略同类新页面"
       }
     },
     "required": [

@@ -1,862 +1,151 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, Check, ChevronDown, Flag, MessageSquareText, MoreHorizontal, Play, Sparkles, Undo2, X } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ArrowRight, Sparkles } from 'lucide-react'
+import { TaskButton, TaskLaunchButton, TaskRequirements, useTask } from '../Task'
 import RunButton from '../RunButton'
-import { TaskButton, TaskLaunchButton } from '../Task'
-import { Badge, Button, Notice, PageHeader, Panel, Segmented, Skeleton, cx } from '../ui'
-import Diagnosis, { startDiagnosis } from '../Diagnosis'
-import { openChat, runLocal } from '../../lib/shuttle'
+import Select from '../Select'
+import { Button, Dialog, Notice, PageHeader, Panel, Skeleton } from '../ui'
+import { dbList, openChat, openShuttleSettings, runLocal, listSchedules, toggleSchedule, type Schedule } from '../../lib/shuttle'
 import { tr } from '../../lib/i18n'
-import type { Ctx, View } from './types'
-
-type Action = { kind: 'go'; view: View; params?: Record<string, string> } | { kind: 'task'; task: string; input?: unknown }
-type Item = { id: string; phase: number; week: number; area: string; title: string; why: string; action: Action | null; status: '' | 'done' | 'skipped'; auto?: boolean; done_by?: '' | 'auto' | 'ai' | 'user'; done_note?: string; done_at?: string; who?: 'you' | 'ai'; scope?: 'week' | 'month'; posts?: { id: string; title: string; status: string; url: string; views: number; engagement: number }[] }
-type Progress = { metric: string; tier: 'process' | 'leading' | 'result'; better: 'up' | 'down'; label: string; baseline: number | null; current: number | null; target: number; pct: number | null }
-type Option = { level: 'conservative' | 'normal' | 'aggressive'; note: string; targets: Record<string, number> }
-type Phase = { phase: number; title: string; focus: string; goals: string[] }
-type Checkpoint = { day: number; at: string; summary: string; wins: string[]; issues: string[]; adjustments: string[]; chat_id?: string }
-type Plan = {
-  id: string; status: 'draft' | 'active' | 'done'; summary: string; start_date: string; start_phase: number; stage_reason: string
-  phases: Phase[]; options: Option[]; recommended: string; level: string; targets: Record<string, number>
-  baseline: { at?: string; metrics?: Record<string, number | null> }; checkpoints: Checkpoint[]; chat_id?: string
-  weekly: { who: string; title: string; action?: Action }[]
+import type { Ctx } from './types'
+import { AllDone, Candidates, GoalCard, NeedCard, Results, Section, Timeline, TodoList, lineOf } from '../WeekBoard'
+export type PlanTab = {value:string;label:string;render:()=>ReactNode}
+const t=(key:string,args?:Record<string,any>)=>tr('growth_plan.'+key,args)
+const fmt=(n:any)=>n==null?'—':Math.round(n).toLocaleString()
+export function WeeklyDraftSettings(){
+  const [model,setModel]=useState<any>(null),[enabled,setEnabled]=useState(false)
+  useEffect(()=>{runLocal('weekly.model',{}).then(setModel).catch(()=>{});listSchedules().then(rows=>setEnabled(rows.some(r=>r.id==='weekly-draft'&&!r.disabled))).catch(()=>{})},[])
+  return <div className="rounded-lg border bg-muted/20 p-4 text-sm space-y-2"><div className="font-medium">{t(enabled?'draft_on':'draft_off')}</div><p className="text-muted-foreground">{t('draft_cost',{model:model?.name||model?.model||t('model_unknown')})}</p>{model?.ready===false&&<Notice>{model.error}</Notice>}<Button size="sm" variant="outline" onClick={()=>openShuttleSettings('schedules')}>{t('draft_settings')} <ArrowRight/></Button></div>
 }
-type Data = {
-  plan: Plan | null
-  stage?: { phase: number; reasons: string[] }
-  position?: { day: number; week: number; phase: number } | null
-  progress?: Progress[]
-  items?: Item[]
-  checkpoint_due?: number | null
-  metrics?: Record<string, number | null>
-}
-type Defs = Record<string, { tier: string; label: string; better: string }>
-
-const TIERS = ['process', 'leading', 'result'] as const
-/** 指标按「做了多少 → 先行 → 结果」排（plan.metrics 的 defs 就是这个顺序） */
-const order = (defs: Defs, k: string) => { const i = Object.keys(defs).indexOf(k); return i < 0 ? 99 : i }
-const fmt = (n: number | null | undefined) => (n == null ? '—' : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','))
-
-/** 计划页上模板加的标签（外贸的「新机会」、两个模板的「每周总结」）：「接下来做什么」都在这一页 */
-export type PlanTab = { value: string; label: string; render: () => ReactNode }
-
-/**
- * 增长计划：90 天的目标、基线、阶段和每周要做的事（docs/growth-plan.md）。
- * 没有计划时让 AI 起草；草稿选一档目标开始执行；执行中看进度、做这周的事、到了 Day 30 / 60 / 90 做检查点。
- * 关键词（按主题，含关键词地图的阶段）、外链在「SEO 与关键词」页（外链由模板经 Search 的 extraTabs 放进去）。
- */
-export default function PlanView({ ctx, params = {}, setParam, tabs = [] }: { ctx: Ctx; params?: Record<string, string>; setParam?: (k: string, v: string) => void; tabs?: PlanTab[] }) {
-  const extra = tabs.find((t) => t.value === params.tab)
-  const tab = extra ? extra.value : 'plan'
-  const [data, setData] = useState<Data | null>(null)
-  const [error, setError] = useState('')
-  const load = useCallback(() => {
-    runLocal<Data>('plan.get', {})
-      .then((d) => (setData(d), setError('')))
-      .catch((e) => setError((e as Error).message))
-  }, [])
-  useEffect(load, [load])
-  useEffect(() => {
-    if (ctx.rev) load()
-  }, [ctx.rev])
-
-  const plan = data?.plan
-  const draftButton = (label: string, variant: 'default' | 'outline' = 'default') => (
-    <TaskLaunchButton
-      task="draft-plan"
-      onFinished={load}
-      title={tr('plan.draft_title')}
-      desc={tr('plan.draft_desc')}
-      reqTitle={tr('plan.req_title')}
-      reqHint={tr('plan.req_hint')}
-      startLabel={tr('plan.draft_start')}
-      icon={Sparkles}
-      variant={variant}
-    >
-      {label}
-    </TaskLaunchButton>
-  )
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title={tr('plan.title')}
-        desc={tr('plan.desc')}
-        actions={
-          plan && (
-            <div className="flex flex-wrap items-center gap-2">
-              {plan.chat_id && (
-                <Button variant="outline" size="sm" feedback={false} onClick={() => openChat(plan.chat_id!)}>
-                  <MessageSquareText /> {tr('plan.continue_chat')}
-                </Button>
-              )}
-              {plan.status !== 'draft' && draftButton(plan.status === 'done' ? tr('plan.draft_next') : tr('plan.redraft'), 'outline')}
-            </div>
-          )
-        }
-      />
-      {!!tabs.length && <Segmented
-        value={tab}
-        onChange={(v) => setParam?.('tab', v === 'plan' ? '' : v)}
-        options={[{ value: 'plan', label: tr('plan.tab_plan') }, ...tabs.map((t) => ({ value: t.value, label: t.label }))]}
-      />}
-      {extra ? (
-        extra.render()
-      ) : (
-        <>
-          <Diagnosis ctx={ctx} />
-          {error && <Notice tone="error">{error}</Notice>}
-          {data === null ? (
-            <Skeleton className="h-48 rounded-xl" />
-          ) : !plan ? (
-            <Empty stage={data.stage} action={<div className="flex flex-wrap items-center gap-2"><AnalyzeButton />{draftButton(tr('plan.draft_only'), 'outline')}</div>} />
-          ) : plan.status === 'draft' ? (
-            <Draft plan={plan} items={data.items ?? []} metrics={data.metrics ?? {}} onDone={load} redraft={draftButton(tr('plan.redraft'), 'outline')} />
-          ) : (
-            <Active ctx={ctx} data={data} plan={plan} onChanged={load} />
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
-/** 分析网站并生成计划（任务 site-diagnosis）：检查、关键词、AI 搜索、竞品都跑一遍再起草，进度在上面的卡片里 */
-function AnalyzeButton() {
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  return (
-    <>
-      <Button disabled={busy} onClick={async () => {
-        setBusy(true)
-        setErr('')
-        try {
-          await startDiagnosis()
-        } catch (e) {
-          setErr((e as Error).message)
-        } finally {
-          setBusy(false)
-        }
-      }}>
-        <Sparkles /> {tr('plan.analyze')}
-      </Button>
-      {err && <span className="text-xs text-destructive">{err}</span>}
-    </>
-  )
-}
-
-/** 还没有计划：说清楚这是什么，按数据说建议从哪开始 */
-function Empty({ stage, action }: { stage?: Data['stage']; action: ReactNode }) {
-  return (
-    <div className="space-y-5 rounded-xl border border-border bg-background p-6">
-      <div className="space-y-2">
-        <h3 className="text-base font-semibold">{tr('plan.empty_title')}</h3>
-        <p className="text-sm text-muted-foreground">{tr('plan.empty_desc')}</p>
-      </div>
-      <ol className="grid gap-3 sm:grid-cols-3">
-        {[1, 2, 3].map((n) => (
-          <li key={n} className="rounded-lg border border-border p-3">
-            <div className="text-xs text-muted-foreground">{tr(`plan.phase_days_${n}`)}</div>
-            <div className="mt-1 text-sm font-medium">{tr(`plan.phase_name_${n}`)}</div>
-            <div className="mt-1 text-xs text-muted-foreground">{tr(`plan.phase_hint_${n}`)}</div>
-          </li>
-        ))}
-      </ol>
-      {stage && (
-        <Notice tone="info">
-          {tr('plan.stage_suggest', { phase: tr(`plan.phase_name_${stage.phase}`) })}
-          {stage.reasons.length > 0 && <span className="text-muted-foreground"> {stage.reasons.join(tr('plan.sep'))}</span>}
-        </Notice>
-      )}
-      {action}
-    </div>
-  )
-}
-
-/** AI 起草好的计划：选一档目标，开始执行 */
-function Draft({ plan, items, metrics, onDone, redraft }: { plan: Plan; items: Item[]; metrics: Record<string, number | null>; onDone: () => void; redraft: ReactNode }) {
-  const [level, setLevel] = useState(plan.recommended || 'normal')
-  const [defs, setDefs] = useState<Defs>({})
-  useEffect(() => void runLocal<{ defs: Defs }>('plan.metrics', {}).then((r) => setDefs(r.defs)).catch(() => {}), [])
-  return (
-    <div className="space-y-6">
-      <Notice tone="info">{tr('plan.draft_notice')}</Notice>
-      <Summary plan={plan} />
-      <Panel title={tr('plan.pick_level')}>
-        <div className="grid gap-3 md:grid-cols-3">
-          {plan.options.map((o) => (
-            <button
-              key={o.level}
-              type="button"
-              onClick={() => setLevel(o.level)}
-              className={cx('cursor-pointer space-y-3 rounded-lg border p-4 text-left transition-colors', level === o.level ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/40')}
-            >
-              <div className="flex items-center gap-2">
-                <span className={cx('flex size-4 items-center justify-center rounded-full border', level === o.level ? 'border-primary bg-primary text-primary-foreground' : 'border-border')}>
-                  {level === o.level && <Check className="size-3" />}
-                </span>
-                <span className="text-sm font-semibold">{tr(`plan.level_${o.level}`)}</span>
-                {plan.recommended === o.level && <Badge tone="ok">{tr('plan.recommended')}</Badge>}
-              </div>
-              {o.note && <p className="text-xs text-muted-foreground">{o.note}</p>}
-              <ul className="space-y-1 text-xs">
-                {Object.entries(o.targets).sort(([a], [b]) => order(defs, a) - order(defs, b)).map(([k, v]) => (
-                  <li key={k} className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">{defs[k]?.label ?? k}</span>
-                    <span className="tabular-nums">
-                      <span className="text-muted-foreground">{fmt(metrics[k])} → </span>
-                      <span className="font-medium">{fmt(v)}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </button>
-          ))}
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <RunButton fn="plan.activate" input={{ level }} icon={Play} onDone={onDone}>
-            {tr('plan.start')}
-          </RunButton>
-          {redraft}
-        </div>
-      </Panel>
-      <Weeks items={items} onChanged={onDone} readOnly />
-    </div>
-  )
-}
-
-function Summary({ plan, current }: { plan: Plan; current?: number }) {
-  return (
-    <div className="space-y-4">
-      {plan.summary && <p className="text-sm leading-relaxed">{plan.summary}</p>}
-      {plan.stage_reason && plan.start_phase > 1 && (
-        <p className="text-xs text-muted-foreground">{tr('plan.start_from', { phase: tr(`plan.phase_name_${plan.start_phase}`) })}{plan.stage_reason}</p>
-      )}
-      <ol className="grid gap-3 md:grid-cols-3">
-        {plan.phases.map((p) => (
-          <li key={p.phase} className={cx('rounded-lg border p-3', current === p.phase ? 'border-primary bg-primary/5' : 'border-border', !!current && p.phase < current && 'opacity-60')}>
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>{tr(`plan.phase_days_${p.phase}`)}</span>
-              {current === p.phase && <Badge tone="ok">{tr('plan.now')}</Badge>}
-            </div>
-            <div className="mt-1 text-sm font-medium">{p.title}</div>
-            <p className="mt-1 text-xs text-muted-foreground">{p.focus}</p>
-            {p.goals.length > 0 && (
-              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs">
-                {p.goals.map((g, i) => <li key={i}>{g}</li>)}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
-}
-
-/** 执行中 / 已结束：计划看板（照 talizen-research/plan.html）——头部周期和档位、现在最该做的（你 / AI 两栏）、路线图、每周节奏、怎么衡量、已经完成、常用链接 */
-function Active({ ctx, data, plan, onChanged }: { ctx: Ctx; data: Data; plan: Plan; onChanged: () => void }) {
-  const pos = data.position
-  const day = Math.min(pos?.day ?? 1, 90)
-  const due = data.checkpoint_due
-  const week = plan.status === 'done' ? 99 : pos?.week ?? 1
-  const items = data.items ?? []
-  return (
-    <div className="space-y-8">
-      <BoardHead plan={plan} day={day} week={pos?.week ?? 1} phase={pos?.phase ?? 1} onChanged={onChanged} />
-
-      {due && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-sm font-semibold"><Flag className="size-4 text-primary" />{tr('plan.cp_due', { n: due })}</div>
-            <p className="text-xs text-muted-foreground">{tr(due === 90 ? 'plan.cp_due_desc_final' : 'plan.cp_due_desc')}</p>
-          </div>
-          <TaskButton task="plan-checkpoint" input={{ day: due }} onFinished={onChanged} icon={Sparkles}>{tr('plan.cp_run')}</TaskButton>
-        </div>
-      )}
-
-      {plan.status !== 'done' && <NowBoard ctx={ctx} items={items} week={week} onChanged={onChanged} />}
-      <Roadmap ctx={ctx} plan={plan} items={items} week={week} onChanged={onChanged} />
-      {plan.weekly?.length > 0 && <Rhythm ctx={ctx} list={plan.weekly} />}
-      <Measure ctx={ctx} progress={data.progress ?? []} />
-      <SocialCard ctx={ctx} metrics={data.metrics} baseline={data.plan?.baseline?.metrics} />
-      {plan.checkpoints.length > 0 && <Checkpoints list={plan.checkpoints} />}
-      <DoneList items={items} />
-      <Links ctx={ctx} />
-    </div>
-  )
-}
-
-const addDays = (date: string, n: number) => {
-  const d = new Date(date + 'T00:00:00')
-  d.setDate(d.getDate() + n)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-const md = (date: string) => date.slice(5).replace('-', '/')
-
-/** 谁来做的标签：你（橙）/ AI（蓝），和 plan.html 一样 */
-function Who({ who }: { who?: string }) {
-  const ai = who === 'ai'
-  return <span className={cx('inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[11px] font-semibold', ai ? 'bg-primary/10 text-primary' : 'bg-amber-500/15 text-amber-700 dark:text-amber-400')}>{tr(ai ? 'plan.who_ai' : 'plan.who_you')}</span>
-}
-
-/** 头部：计划周期、今天第几天、阶段，档位（随时换，只换目标），图例，时间线 */
-function BoardHead({ plan, day, week, phase, onChanged }: { plan: Plan; day: number; week: number; phase: number; onChanged: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const setLevel = async (level: string) => {
-    if (level === plan.level || busy) return
-    setBusy(true)
-    try { await runLocal('plan.setLevel', { level }); onChanged() } finally { setBusy(false) }
+export default function PlanView({ctx,params={},setParam,tabs=[]}:{ctx:Ctx;params?:Record<string,string>;setParam?:(k:string,v:string)=>void;tabs?:PlanTab[]}){
+  const [data,setData]=useState<any>(null),[error,setError]=useState(''),[details,setDetails]=useState(false),[candOpen,setCandOpen]=useState(params.tab==='candidates'),[batch,setBatch]=useState<any>(null),[selected,setSelected]=useState<string[]>([]),[changes,setChanges]=useState<any[]>([]),[corrections,setCorrections]=useState<any[]>([]),[series,setSeries]=useState<number[]>([])
+  const load=useCallback(()=>{
+    Promise.all([runLocal<any>('plan.get',{}),runLocal<any>('growth.board',{}),runLocal<any>('batch.history',{})]).then(([p,b,h])=>{setData({...p,board:b});setChanges(h.items);setError('')}).catch(e=>setError(e.message))
+    runLocal<any>('geo.corrections',{}).then(r=>setCorrections(r.items||[])).catch(()=>setCorrections([]))
+    // 目标卡的趋势线：每周一个点，近 28 天点击（各网站按天加起来，最近 12 周）
+    dbList('search_daily').then((rows:any[])=>{const by=new Map<string,number>();for(const r of rows)by.set(r.date,(by.get(r.date)||0)+(Number(r.clicks)||0));const days=[...by.keys()].sort();if(days.length<35)return setSeries([]);const pts:number[]=[];for(let end=days.length-1;end>=27&&pts.length<12;end-=7){let s=0;for(let i=end-27;i<=end;i++)s+=by.get(days[i])||0;pts.unshift(s)}setSeries(pts)}).catch(()=>setSeries([]))
+  },[])
+  useEffect(load,[ctx.rev,load])
+  const task=useTask('batch-improve')
+  const p=data?.plan,b=data?.board,metric=data?.progress?.find((m:any)=>m.metric==='clicks_28d')||data?.progress?.[0]
+  const action=async(fn:string,input:any)=>{try{await runLocal(fn,input);load()}catch(e:any){setError(e.message)}}
+  const draft=(label:string)=><TaskLaunchButton task="draft-plan" onFinished={load} title={tr('plan.draft_title')} desc={t('goal_only')} reqTitle={tr('plan.req_title')} reqHint={tr('plan.req_hint')} startLabel={tr('plan.draft_start')} icon={Sparkles}>{label}</TaskLaunchButton>
+  const startContent=async(item:any,format:string)=>{try{const r:any=await runLocal('growth.toContent',{id:item.id,format});load();if(format==='article')ctx.go('website-content',{topic:r.id})}catch(e:any){setError(e.message)}}
+  const openBatch=(x:any)=>{setBatch(x);setSelected(x.selected_ids||[])}
+  const itemAction=(item:any)=>{
+    if(item.kind==='new_content'&&item.recommendation==='article'&&item.topic_id)return <Button size="sm" variant="outline" onClick={()=>ctx.go('website-content',{topic:item.topic_id})}>{t('open_article')}</Button>
+    if(item.kind==='new_content'&&item.recommendation==='landing'&&item.landing_id)return <TaskButton task="landing-page" input={{id:item.landing_id,growth_item_id:item.id}} match={r=>r.input?.id===item.landing_id} onFinished={load} variant="outline">{t('open_landing')}</TaskButton>
+    const draftBatch=b.batches.find((r:any)=>r.id===item.batch_id&&r.status!=='live')
+    if(draftBatch)return <Button size="sm" variant="outline" onClick={()=>openBatch(draftBatch)}>{t('review_draft')}</Button>
+    if(item.chat_id)return <Button size="sm" variant="ghost" onClick={()=>openChat(item.chat_id)}>{t('see_process')}</Button>
+    // AI 说错品牌：纠正在 AI 搜索推荐页上做（改官网、等下一轮、判断改口），这里直接带过去并定位到这个问题
+    if(item.kind==='brand')return <Button size="sm" variant="outline" onClick={()=>ctx.go('geo',{channel:item.channel_id,q:(item.question_ids||[])[0]||''})}>{t('open_corrections')}</Button>
+    if(item.kind==='legacy'&&item.action){const a=item.action;return a.kind==='go'?<Button size="sm" variant="outline" onClick={()=>ctx.go(a.view,a.params)}>{t('start')}</Button>:<TaskButton task={a.task} input={{...a.input,growth_item_id:item.id}} onFinished={load} variant="outline">{t('start')}</TaskButton>}
+    return <TaskButton task="batch-improve" input={{ids:b.items.filter((r:any)=>r.kind===item.kind&&['pending','doing'].includes(r.status)&&!r.batch_id).map((r:any)=>r.id)}} onFinished={load} variant="outline">{t('start')}</TaskButton>
   }
-  return (
-    <div className="space-y-4 rounded-xl border border-border bg-background p-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <div className="text-sm">
-            {plan.status === 'done' ? (
-              <span className="text-lg font-semibold">{tr('plan.finished')}</span>
-            ) : (
-              <>
-                <span className="text-2xl font-semibold tabular-nums">{tr('plan.day', { n: day })}</span>
-                <span className="ml-1 text-muted-foreground">/ 90 · {tr('plan.week', { n: week })} · {plan.phases.find((p) => p.phase === phase)?.title || tr(`plan.phase_name_${phase}`)}</span>
-              </>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground">{tr('plan.period', { from: plan.start_date, to: addDays(plan.start_date, 89) })}</p>
-        </div>
-        {plan.status !== 'done' && plan.options.length > 0 && (
-          <div className="space-y-1 text-right">
-            <Segmented value={plan.level} onChange={setLevel} options={plan.options.map((o) => ({ value: o.level, label: tr(`plan.level_${o.level}`) + (o.level === plan.recommended ? ' ★' : '') }))} />
-            <p className="text-[11px] text-muted-foreground">{tr('plan.level_hint')}</p>
-          </div>
-        )}
-      </div>
-      {plan.summary && <p className="text-sm leading-relaxed">{plan.summary}</p>}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5"><Who who="you" />{tr('plan.legend_you')}</span>
-        <span className="inline-flex items-center gap-1.5"><Who who="ai" />{tr('plan.legend_ai')}</span>
-      </div>
-      <Timeline day={plan.status === 'done' ? 90 : day} checkpoints={plan.checkpoints} />
-    </div>
-  )
-}
+  if(!data)return <div className="space-y-5"><PageHeader title={tr('plan.title')} desc={t('subtitle')}/>{error?<Notice tone="error">{error}</Notice>:<Skeleton className="h-64"/>}</div>
 
-/** 现在最该做的：从本周往后取还没做完的（前几周没做完的排最前），你的最多 5 件、AI 的最多 4 件，两栏各取各的 */
-function NowBoard({ ctx, items, week, onChanged }: { ctx: Ctx; items: Item[]; week: number; onChanged: () => void }) {
-  const open = items.filter((i) => !i.status).sort((a, b) => a.week - b.week)
-  const cols: ['you' | 'ai', number][] = [['you', 5], ['ai', 4]]
-  return (
-    <section className="space-y-3">
-      <h3 className="text-base font-semibold">{tr('plan.now_title')} <span className="ml-1 text-xs font-normal text-muted-foreground">{tr('plan.now_desc')}</span></h3>
-      <div className="grid gap-4 md:grid-cols-2">
-        {cols.map(([who, max]) => {
-          const list = open.filter((i) => (i.who === 'ai' ? 'ai' : 'you') === who).slice(0, max)
-          return (
-            <div key={who} className={cx('rounded-xl border border-border bg-background', who === 'you' ? 'shadow-[inset_3px_0_0_var(--color-amber-500,#f59e0b)]' : 'shadow-[inset_3px_0_0_var(--color-primary)]')}>
-              <div className="px-4 pt-3 pb-1 text-sm font-semibold">{tr(who === 'you' ? 'plan.col_you' : 'plan.col_ai', { n: list.length })}</div>
-              {list.length ? list.map((i) => <Row key={i.id} item={i} ctx={ctx} onChanged={onChanged} readOnly={false} currentWeek={week} compact />) : <p className="px-4 pb-4 text-xs text-muted-foreground">{tr('plan.col_empty')}</p>}
-            </div>
-          )
-        })}
-      </div>
-    </section>
-  )
-}
+  // ---- 按「谁该动手」分 ----
+  const live=(i:any)=>['waiting','done'].includes(i.status)
+  const previews=b.batches.filter((x:any)=>x.status==='preview'&&x.preview_url&&b.items.some((i:any)=>i.batch_id===x.id&&!live(i)))
+  const choose=b.items.filter((i:any)=>i.kind==='new_content'&&i.status==='pending'&&!i.topic_id&&!i.landing_id&&!i.batch_id)
+  const judge=corrections.filter((c:any)=>c.awaiting)
+  const needIds=new Set([...b.items.filter((i:any)=>previews.some((x:any)=>x.id===i.batch_id)).map((i:any)=>i.id),...choose.map((i:any)=>i.id)])
+  const todo=b.items.filter((i:any)=>i.status==='pending'&&!i.batch_id&&!i.chat_id&&!needIds.has(i.id)).sort((a:any,c:any)=>Number(!!c.critical)-Number(!!a.critical))
+  const batchable=todo.filter((i:any)=>!['brand','legacy','new_content'].includes(i.kind))
+  const changeOf=(i:any)=>changes.find((c:any)=>c.growth_item_id===i.id||c.id===i.change_id)
+  const md=(s?:string)=>String(s||'').slice(5,10)
+  const doing=b.items.filter((i:any)=>!needIds.has(i.id)&&!todo.includes(i)&&i.status!=='dismissed').map((i:any)=>{
+    const {title}=lineOf(i),c=changeOf(i),draftB=b.batches.find((x:any)=>x.id===i.batch_id&&x.status!=='live')
+    if(live(i))return {id:i.id,live:true,stage:i.status==='done'?t('stage_done'):t('stage_waiting'),title,when:c?t('live_when',{live:md(c.live_at),review:md(c.review_at)}):'',action:undefined}
+    return {id:i.id,live:false,stage:draftB?t('stage_draft'):i.topic_id?t('writing_in_content'):i.landing_id?t('making_landing'):t('stage_working'),title,when:'',action:itemAction(i)}
+  })
+  const allDone=b.total>0&&!previews.length&&!choose.length&&!judge.length&&!todo.length&&doing.every((r:any)=>r.live)
+  const firstResult=doing.length?b.items.filter(live).map((i:any)=>changeOf(i)?.review_at).filter(Boolean).sort()[0]:''
+  const day=data.position?.day
+  const startMs=p?.start_date?Date.parse(p.start_date):NaN
+  const cpDate=(d:number)=>Number.isFinite(startMs)?new Date(startMs+(d-1)*86400000).toISOString().slice(5,10):''
+  const nextCp=[30,60,90].find(d=>!p?.checkpoints?.some((c:any)=>c.day===d))
+  const more=<RunButton fn="growth.more" input={{n:3}} onDone={load}>{t('more3')}</RunButton>
+  const titlesOf=(x:any)=>b.items.filter((i:any)=>i.batch_id===x.id&&!live(i)).map((i:any)=>lineOf(i).title.replace(/^[^：:]+[：:]/,'')).join('、')
 
-/** 路线图：开始阶段按周、后面按月（scope=month），每段一个进度条，当前这段高亮；做完的段收起来 */
-function Roadmap({ ctx, plan, items, week, onChanged }: { ctx: Ctx; plan: Plan; items: Item[]; week: number; onChanged: () => void }) {
-  const [opened, setOpened] = useState<Record<string, boolean>>({})
-  type Seg = { key: string; title: string; from: number; to: number; list: Item[] }
-  const segs: Seg[] = []
-  for (const i of [...items].sort((a, b) => a.week - b.week)) {
-    const month = i.scope === 'month'
-    const key = month ? `m${i.week}` : `w${i.week}`
-    let seg = segs.find((s) => s.key === key)
-    if (!seg) {
-      const phase = plan.phases.find((p) => p.phase === (i.phase || 1))
-      const title = month ? tr('plan.month_n', { n: i.week >= 9 ? 3 : 2 }) : tr('plan.week', { n: i.week })
-      seg = { key, title: phase?.title ? `${title} · ${phase.title}` : title, from: i.week, to: month ? i.week + 3 : i.week, list: [] }
-      segs.push(seg)
-    }
-    seg.list.push(i)
+  return <div className="space-y-6">
+    <PageHeader title={tr('plan.title')} desc={`${t('subtitle')} · ${t('week_of',{week:b.week})}`}/>
+    {error&&<Notice tone="error">{error}</Notice>}
+    <GoalCard metric={metric} plan={p&&{...p,next_checkpoint:nextCp&&cpDate(nextCp)}} day={day} series={series} onDetails={()=>setDetails(true)} empty={draft(t('set_goal'))}/>
+
+    {(previews.length>0||choose.length>0||judge.length>0)&&<Section title={t('need_you')} sub={t('need_you_sub',{n:previews.length+choose.length+judge.length})}>
+      {previews.map((x:any)=><NeedCard key={x.id} icon="eye" verb={t('verb_preview')} what={`${t('kind_short_'+x.kind)}：${titlesOf(x)}`} why={String(x.summary||'').slice(0,160)} actions={<><a href={x.preview_url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center justify-center rounded-lg border bg-background px-3 text-sm">{t('open_preview')} ↗</a><Button size="sm" onClick={()=>openBatch(x)}>{t('confirm_publish')}</Button></>}/>)}
+      {choose.map((i:any)=>{const rec=i.recommendation==='article'?'article':'landing';const landing=<TaskButton task="landing-page" beforeRun={async()=>{const r:any=await runLocal('growth.toContent',{id:i.id,format:'landing'});return r.input}} onFinished={load} variant={rec==='landing'?'default':'outline'}>{t('landing')}{rec==='landing'?t('recommended'):''}</TaskButton>;const article=<Button size="sm" variant={rec==='article'?'default':'outline'} onClick={()=>startContent(i,'article')}>{t('article')}{rec==='article'?t('recommended'):''}</Button>
+        return <NeedCard key={i.id} icon="pen" verb={t('verb_choose')} what={i.title} why={(i.evidence||[]).map((e:any)=>e.label).filter(Boolean).slice(0,2).join(' · ')||i.why} actions={rec==='landing'?<>{landing}{article}</>:<>{article}{landing}</>}/>})}
+      {judge.map((c:any)=><NeedCard key={c.id} icon="scale" verb={t('verb_judge')} what={`${c.engine} ·「${c.question}」`} why={t('judge_why',{report:c.report||'',fixed:md(c.site_fixed_at),now:md(c.recheck?.created_at)})} actions={<><Button size="sm" variant="outline" feedback={false} onClick={()=>ctx.go('geo',{channel:c.channel_id,q:c.question_id})}>{t('compare_answers')}</Button><div className="flex gap-2"><Button size="sm" variant="outline" className="flex-1" onClick={()=>action('geo.judge',{id:c.id,verdict:'corrected',result_id:c.recheck?.id})}>{t('corrected')}</Button><Button size="sm" variant="outline" className="flex-1" onClick={()=>action('geo.judge',{id:c.id,verdict:'still_wrong',result_id:c.recheck?.id})}>{t('still_wrong')}</Button></div></>}/>)}
+    </Section>}
+
+    {allDone?<AllDone n={b.total} first={md(firstResult)} onMore={more} onCandidates={()=>setCandOpen(true)}/>:todo.length>0?<Section title={t('to_assistant')} sub={t('to_assistant_sub',{n:todo.length})} right={batchable.length>0&&<TaskButton task="batch-improve" input={{ids:batchable.map((i:any)=>i.id)}} onFinished={load}>{t('give_all',{n:batchable.length})}</TaskButton>}>
+      <p className="-mt-1 text-xs text-muted-foreground">{t('give_note')}</p>
+      <TodoList items={todo} action={itemAction}/>
+    </Section>:b.total===0?<div className="flex flex-wrap items-center gap-3 rounded-xl border bg-background p-5 text-sm text-muted-foreground"><span className="flex-1">{t('empty')}</span>{more}</div>:null}
+
+    {doing.length>0&&<Section title={t('in_progress')} sub={t('in_progress_sub',{n:doing.length})}><Timeline rows={doing}/></Section>}
+    <Results changes={changes}/>
+    <Candidates items={b.backlog} open={candOpen} setOpen={setCandOpen} onAdd={it=>action('growth.add',{id:it.id})} onDismiss={it=>action('growth.mark',{id:it.id,status:'dismissed'})}/>
+    {tabs.filter(x=>x.value!=='growth').map(tab=><details key={tab.value} open={params.tab===tab.value} className="rounded-xl border bg-background p-5"><summary className="cursor-pointer font-medium">{tab.label}</summary>{params.tab===tab.value?tab.render():<Button variant="ghost" onClick={()=>setParam?.('tab',tab.value)}>{t('open')}</Button>}</details>)}
+
+    <Dialog open={details} onClose={()=>setDetails(false)} title={t('d_title')} width={760}>{p&&<PlanDetails data={data} day={day} cpDate={cpDate} action={action} draft={draft}/>}</Dialog>
+    <Dialog open={!!batch} onClose={()=>setBatch(null)} title={t('review_draft')} width={1100} footer={batch?.kind==='new_content'?<div className="flex items-center justify-between gap-3"><p className="text-sm text-muted-foreground">{t('content_choice')}</p><Button variant="outline" onClick={()=>openChat(batch.chat_id)}>{tr('plan.continue_chat')}</Button></div>:<div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{batch?.preview_url?t('preview_first'):t('preview_pending')}</p><Button disabled={!selected.length} onClick={async()=>{try{const r:any=await runLocal('batch.select',{id:batch.id,ids:selected});openChat(r.chat_id);setBatch(null);load()}catch(e:any){setError(e.message)}}}>{batch?.preview_url?t('continue_preview',{n:selected.length}):t('continue_make_preview',{n:selected.length})}</Button></div>}>
+      {batch&&<div className="space-y-4"><p className="text-sm">{batch.summary}</p>{batch.kind!=='new_content'&&(batch.preview_url?<a href={batch.preview_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-sm font-medium text-primary-text hover:bg-primary/10">{t('preview_link')} ↗</a>:<Button size="sm" variant="outline" onClick={()=>openChat(batch.chat_id)}>{tr('plan.continue_chat')}</Button>)}<div className="overflow-x-auto"><table className="w-full min-w-[680px] text-sm"><thead><tr>{['select','before','after','reason'].map(k=><th className="p-3 text-left" key={k}>{t(k)}</th>)}</tr></thead><tbody>{batch.rows.map((r:any)=><tr key={r.id} className="border-t align-top"><td className="p-3"><input type="checkbox" aria-label={t('select')} checked={selected.includes(r.id)} onChange={e=>setSelected(s=>e.target.checked?[...s,r.id]:s.filter(id=>id!==r.id))}/></td><td className="p-3 whitespace-pre-wrap">{r.before}</td><td className="p-3 whitespace-pre-wrap text-primary-text">{r.after}</td><td className="p-3 whitespace-pre-wrap">{r.reason}</td></tr>)}</tbody></table></div>
+      {b?.items.filter((i:any)=>i.batch_id===batch.id&&i.kind==='new_content').map((item:any)=><div className="flex flex-wrap gap-2 border-t pt-3" key={item.id}><span className="w-full text-sm">{item.title} · {t('recommendation')}: {item.recommendation?t(item.recommendation):'—'}</span><Button size="sm" variant="outline" onClick={()=>startContent(item,'article')}>{t('article')}</Button><TaskButton task="landing-page" beforeRun={async()=>{const r:any=await runLocal('growth.toContent',{id:item.id,format:'landing'});return r.input}} onFinished={load}>{t('landing')}</TaskButton></div>)}
+      <TaskRequirements task={task.task} onSaved={task.setTask} title={t('requirements')} hint={t('preview_first')}/></div>}
+    </Dialog>
+  </div>
+}
+/** 增长计划详情：90 天目标（换档、指标分三层带状态）、接下来先做什么、检查点时间线、每周自动的开关、重新定目标 */
+function PlanDetails({data,day,cpDate,action,draft}:{data:any;day?:number;cpDate:(d:number)=>string;action:(fn:string,input:any)=>void;draft:(label:string)=>ReactNode}){
+  const p=data.plan
+  const [sched,setSched]=useState<Schedule[]>([]),[model,setModel]=useState<any>(null)
+  useEffect(()=>{listSchedules().then(setSched).catch(()=>{});runLocal('weekly.model',{}).then(setModel).catch(()=>{})},[])
+  const toggle=async(id:string,on:boolean)=>{try{setSched(await toggleSchedule(id,on))}catch{}}
+  const d=Math.min(day||0,90)
+  const status=(m:any)=>{
+    if(m.current==null||m.target==null)return ['n','—']
+    const b=m.baseline??0,down=m.better==='down',span=down?b-m.target:m.target-b,got=down?b-m.current:m.current-b
+    if(down?m.current<=m.target:m.current>=m.target)return ['ok',t('st_reached')]
+    const exp=span*d/90
+    return got>=exp+span*0.1?['ok',t('st_ahead')]:got>=exp-span*0.1?['ok',t('st_on')]:['w',t('st_slow')]
   }
-  if (!segs.length) return null
-  return (
-    <section className="space-y-3">
-      <h3 className="text-base font-semibold">{tr('plan.roadmap')} <span className="ml-1 text-xs font-normal text-muted-foreground">{tr('plan.roadmap_desc')}</span></h3>
-      {segs.map((sg) => {
-        const n = sg.list.length
-        const d = sg.list.filter((i) => i.status).length
-        const current = week >= sg.from && week <= sg.to
-        const past = week > sg.to
-        const show = opened[sg.key] ?? (!past || d < n)
-        const dates = plan.start_date ? `${md(addDays(plan.start_date, (sg.from - 1) * 7))} – ${md(addDays(plan.start_date, Math.min(sg.to * 7, 90) - 1))}` : ''
-        return (
-          <div key={sg.key} className="space-y-2">
-            <button type="button" onClick={() => setOpened((o) => ({ ...o, [sg.key]: !show }))} className="flex w-full cursor-pointer flex-wrap items-center gap-2 text-left">
-              <span className="text-sm font-semibold">{sg.title}</span>
-              <span className="text-xs text-muted-foreground">{dates}</span>
-              {current && <Badge tone="primary">{tr('plan.now')}</Badge>}
-              <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-                <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${(d / n) * 100}%` }} /></span>
-                {d}/{n}
-                <ChevronDown className={cx('size-3.5 transition-transform', show && 'rotate-180')} />
-              </span>
-            </button>
-            {show && (
-              <div className={cx('overflow-hidden rounded-xl border bg-background', current ? 'border-primary' : 'border-border')}>
-                {sg.list.map((i) => <Row key={i.id} item={i} ctx={ctx} onChanged={onChanged} readOnly={false} currentWeek={week} />)}
-              </div>
-            )}
-          </div>
-        )
-      })}
+  const at30=(m:any)=>m.target==null?null:(m.baseline??0)+(m.target-(m.baseline??0))/3
+  const pill={ok:'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',w:'bg-amber-500/10 text-amber-700 dark:text-amber-400',n:'bg-muted text-muted-foreground'} as Record<string,string>
+  const auto=[['weekly.prepare','auto_prepare'],['weekly-draft','auto_draft'],['plan-checkpoint','auto_checkpoint']] as const
+  const next=[30,60,90].find(x=>!p.checkpoints?.some((c:any)=>c.day===x))
+  return <div className="space-y-6 text-sm">
+    <p className="-mt-2 text-xs text-muted-foreground">{t('d_sub',{start:cpDate(1),day:day??'—'})}{p.stage_reason?` · ${p.stage_reason}`:''}</p>
+    <section className="space-y-3"><h3 className="font-semibold">{t('d_goal')}</h3>
+      {p.options?.length>0&&<div className="flex flex-wrap items-center gap-3"><div className="inline-flex gap-1 rounded-lg border p-1">{p.options.map((o:any)=><button key={o.level} type="button" onClick={()=>action(p.status==='draft'?'plan.activate':'plan.setLevel',{level:o.level})} className={`rounded-md px-3 py-1 text-sm ${p.level===o.level?'bg-primary font-semibold text-primary-foreground':'text-muted-foreground hover:bg-accent'}`}>{tr('plan.level_'+o.level)}{p.recommended===o.level?t('recommended'):''}</button>)}</div><span className="text-xs text-muted-foreground">{t('d_level_hint')}</span></div>}
+      <div className="overflow-x-auto"><table className="w-full min-w-[560px]"><thead><tr className="border-b text-xs text-muted-foreground">{['th_metric','th_start','th_now','th_30','th_target'].map((k,i)=><th key={k} className={`py-2 font-medium ${i?'text-right':'text-left'}`}>{t(k)}</th>)}<th/></tr></thead>
+        <tbody>{['result','leading','process'].map(tier=>{const ms=(data.progress||[]).filter((m:any)=>m.tier===tier);return ms.length?<Fragment key={tier}><tr><td colSpan={6} className="pt-3 pb-1 text-[11px] text-muted-foreground">{t('tier_'+tier)}</td></tr>{ms.map((m:any)=>{const [k,label]=status(m);return <tr key={m.metric} className="border-b border-border/50"><td className="py-2">{m.label}</td><td className="text-right tabular-nums">{fmt(m.baseline)}</td><td className="text-right font-semibold tabular-nums">{fmt(m.current)}</td><td className="text-right tabular-nums">{fmt(at30(m))}</td><td className="text-right tabular-nums">{fmt(m.target)}</td><td className="pl-3 text-right"><span className={`rounded-full px-2 py-0.5 text-[11px] ${pill[k]}`}>{label}</span></td></tr>})}</Fragment>:null})}</tbody></table></div>
     </section>
-  )
-}
-
-/** 每周固定节奏 */
-function Rhythm({ ctx, list }: { ctx: Ctx; list: { who: string; title: string; action?: Action }[] }) {
-  return (
-    <section className="space-y-3">
-      <h3 className="text-base font-semibold">{tr('plan.rhythm')} <span className="ml-1 text-xs font-normal text-muted-foreground">{tr('plan.rhythm_desc')}</span></h3>
-      <div className="overflow-hidden rounded-xl border border-border bg-background">
-        {list.map((w, i) => (
-          <div key={i} className="flex items-center gap-3 border-b border-border px-4 py-2.5 last:border-b-0">
-            <Who who={w.who} />
-            <span className="min-w-0 flex-1 text-sm">{w.title}</span>
-            {w.action?.kind === 'go' && <Button size="sm" variant="ghost" feedback={false} onClick={() => ctx.go((w.action as any).view, (w.action as any).params)}>{tr('plan.go')} <ArrowRight /></Button>}
-          </div>
-        ))}
+    <section className="space-y-2"><h3 className="font-semibold">{t('focus')}</h3>
+      <div className="grid gap-2 sm:grid-cols-3">{['site','content','conversion'].map(f=><button key={f} type="button" onClick={()=>action('plan.setFocus',{focus:f})} className={`rounded-lg border p-3 text-left text-xs text-muted-foreground ${(p.focus||'site')===f?'border-primary bg-primary/5':'hover:bg-accent/40'}`}><b className="mb-0.5 block text-sm text-foreground">{t('focus_'+f)}{(p.focus||'site')===f?' ✓':''}</b>{t('focus_'+f+'_desc')}</button>)}</div>
+      <p className="text-xs text-muted-foreground">{t('d_focus_note')}</p>
+    </section>
+    <section className="space-y-2"><h3 className="font-semibold">{t('d_checkpoints')}</h3>
+      <div className="relative space-y-4 pl-5 before:absolute before:top-1.5 before:bottom-1.5 before:left-[5px] before:w-0.5 before:bg-border">
+        {[1,30,60,90].map(x=>{const c=p.checkpoints?.find((c:any)=>c.day===x),state=x===1||c?'fin':x===next?'now':'later'
+          return <div key={x} className="relative"><span className={`absolute top-1 -left-5 size-3 rounded-full border-2 border-background ${state==='fin'?'bg-emerald-500':state==='now'?'bg-primary ring-2 ring-primary/30':'bg-muted-foreground/30'}`}/>
+            <b className="text-sm">{t(x===1?'cp_start':'cp_day',{day:x,date:cpDate(x)})}{c?` · ${t('cp_done')}`:''}</b>
+            <p className="mt-0.5 text-xs text-muted-foreground">{x===1?p.summary:c?c.summary:x===90?t('cp_final'):t('cp_auto')}</p>
+            {c?.chat_id&&<Button size="sm" variant="ghost" className="mt-1 h-7 px-2" onClick={()=>openChat(c.chat_id)}>{t('cp_chat')}</Button>}</div>})}
       </div>
     </section>
-  )
-}
-
-/** 指标去哪看 */
-const METRIC_VIEW: Record<string, [View, Record<string, string>?]> = {
-  pages_published: ['website-content'], social_published: ['social-content'], keywords_targeting: ['search', { tab: 'keywords' }], competitors_watched: ['competitors'],
-  issues_high_open: ['audit'], pages_with_impressions: ['search'], impressions_28d: ['search'], keywords_top30: ['search', { tab: 'keywords' }], keywords_top10: ['search', { tab: 'keywords' }],
-  geo_visibility: ['geo'], clicks_28d: ['search'], leads_28d: ['leads'], deals_open: ['leads', { mode: 'board' }], clusters_live: ['search', { tab: 'keywords' }], backlinks_live: ['search', { tab: 'links' }],
-}
-
-/** 怎么衡量：每个指标一行，开始时、现在、第 30 天该到（按目标线性算）、90 天目标、去哪看 */
-function Measure({ ctx, progress }: { ctx: Ctx; progress: Progress[] }) {
-  if (!progress.length) return null
-  const rows = [...progress].sort((a, b) => TIERS.indexOf(b.tier) - TIERS.indexOf(a.tier))
-  const at30 = (p: Progress) => (p.baseline == null ? null : p.baseline + (p.target - p.baseline) / 3)
-  return (
-    <section className="space-y-3">
-      <h3 className="text-base font-semibold">{tr('plan.measure')} <span className="ml-1 text-xs font-normal text-muted-foreground">{tr('plan.measure_desc')}</span></h3>
-      <div className="overflow-x-auto rounded-xl border border-border bg-background">
-        <table className="w-full min-w-[620px] text-sm">
-          <thead className="border-b border-border text-left text-xs text-muted-foreground">
-            <tr>
-              <th className="px-4 py-2 font-normal">{tr('plan.m_metric')}</th>
-              <th className="px-3 py-2 text-right font-normal">{tr('plan.m_base')}</th>
-              <th className="px-3 py-2 text-right font-normal">{tr('plan.m_now')}</th>
-              <th className="px-3 py-2 text-right font-normal">{tr('plan.m_30')}</th>
-              <th className="px-3 py-2 text-right font-normal">{tr('plan.m_90')}</th>
-              <th className="px-4 py-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((p) => {
-              const v = METRIC_VIEW[p.metric]
-              return (
-                <tr key={p.metric} className="border-b border-border last:border-b-0">
-                  <td className="px-4 py-2.5">
-                    <div>{p.label}</div>
-                    <div className="text-[11px] text-muted-foreground">{tr(`plan.tier_${p.tier}`)}</div>
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{fmt(p.baseline)}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums font-semibold">{p.current == null ? <span className="text-xs font-normal text-muted-foreground">{tr('plan.not_connected')}</span> : fmt(p.current)}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{fmt(at30(p))}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{fmt(p.target)}{(p.pct ?? 0) >= 100 && <Check className="ml-1 inline size-3.5 text-emerald-600" />}</td>
-                  <td className="px-4 py-2.5 text-right">{v && <Button size="sm" variant="ghost" feedback={false} onClick={() => ctx.go(v[0], v[1])}>{tr('plan.m_see')}</Button>}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+    <section className="space-y-2"><h3 className="font-semibold">{t('d_auto')}</h3>
+      <div className="overflow-hidden rounded-lg border">{auto.map(([id,key])=>{const s=sched.find(x=>x.id===id),on=!!s&&!s.disabled
+        return <div key={id} className="flex items-center gap-3 border-t p-3 first:border-t-0"><button type="button" role="switch" aria-checked={on} disabled={!s} onClick={()=>toggle(id,on)} className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-40 ${on?'bg-primary':'bg-muted-foreground/30'}`}><span className={`absolute top-0.5 size-4 rounded-full bg-white transition-all ${on?'left-[18px]':'left-0.5'}`}/></button>
+          <div className="min-w-0 flex-1"><b className="text-sm">{t(key)}</b><div className="text-xs text-muted-foreground">{t(key+'_desc',{model:model?.name||model?.model||t('model_unknown')})}{s?.last?` · ${t('auto_last',{time:String(s.last.started_at).slice(5,16).replace('T',' '),ok:s.last.ok?t('auto_ok'):t('auto_failed')})}${s.last.ok||!s.last.error?'':`：${String(s.last.error).slice(0,120)}`}`:''}</div></div></div>})}</div>
     </section>
-  )
+    <div className="flex flex-wrap items-center gap-3 border-t pt-4">{draft(t('reset_goal'))}<span className="flex-1"/><span className="text-xs text-muted-foreground">{t('d_disclaimer')}</span></div>
+  </div>
 }
-
-const PLATFORM: Record<string, string> = { x: 'X', linkedin: 'LinkedIn', facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', xiaohongshu: '小红书 / Xiaohongshu', douyin: '抖音 / Douyin', bilibili: 'Bilibili', zhihu: 'Zhihu' }
-type SocialDigest = { published: number; leads: number; unattributed_posts: number; by_platform: { platform: string; posts: number; views: number; engagement: number; with_link: number; leads: number }[] }
-
-/** 社媒：近 28 天的阅读、互动、带来的询盘（和开始时比），以及各平台的对比。目标里没有这几项也显示；没有社媒账号就不出 */
-function SocialCard({ ctx, metrics, baseline }: { ctx: Ctx; metrics?: Record<string, number | null>; baseline?: Record<string, number | null> }) {
-  const [d, setD] = useState<SocialDigest | null>(null)
-  const has = !!metrics && 'social_views_28d' in metrics
-  useEffect(() => {
-    if (!has) return
-    void runLocal<SocialDigest | null>('plan.social', { since: new Date(Date.now() - 27 * 86400_000).toISOString() }).then(setD).catch(() => {})
-  }, [has])
-  if (!has || !metrics) return null
-  const cells = ['social_active_channels', 'social_views_28d', 'social_engagement_28d', 'social_leads_28d'] as const
-  return (
-    <section className="space-y-3">
-      <h3 className="text-base font-semibold">{tr('plan.social_title')} <span className="ml-1 text-xs font-normal text-muted-foreground">{tr('plan.social_desc')}</span></h3>
-      <div className="grid gap-2 sm:grid-cols-4">
-        {cells.map((k) => (
-          <div key={k} className="rounded-xl border border-border bg-background p-3">
-            <div className="text-xs text-muted-foreground">{tr(`plan.social_${k}`)}</div>
-            <div className="mt-1 text-xl font-semibold tabular-nums">{metrics[k] == null ? <span className="text-xs font-normal text-muted-foreground">{tr('plan.social_no_data')}</span> : fmt(metrics[k])}</div>
-            <div className="text-[11px] text-muted-foreground">{tr('plan.social_base', { n: fmt(baseline?.[k]) })}</div>
-          </div>
-        ))}
-      </div>
-      {!!d?.by_platform.length && (
-        <div className="overflow-x-auto rounded-xl border border-border bg-background">
-          <table className="w-full min-w-[480px] text-sm">
-            <thead className="border-b border-border text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="px-4 py-2 font-normal">{tr('plan.social_platform')}</th>
-                <th className="px-3 py-2 text-right font-normal">{tr('plan.social_posts')}</th>
-                <th className="px-3 py-2 text-right font-normal">{tr('plan.social_views')}</th>
-                <th className="px-3 py-2 text-right font-normal">{tr('plan.social_engagement')}</th>
-                <th className="px-3 py-2 text-right font-normal">{tr('plan.social_leads')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.by_platform.map((r) => (
-                <tr key={r.platform} className="border-b border-border last:border-b-0">
-                  <td className="px-4 py-2.5">{PLATFORM[r.platform] ?? r.platform}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{r.posts}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{fmt(r.views)}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{fmt(r.engagement)}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{r.leads}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-        {!!d?.unattributed_posts && <span>{tr('plan.social_unattributed', { n: d.unattributed_posts })}</span>}
-        <Button size="sm" variant="ghost" feedback={false} onClick={() => ctx.go('social-content')}>{tr('plan.m_see')}</Button>
-      </div>
-    </section>
-  )
-}
-
-/** 已经完成：分析网站做掉的事，加上做完的计划项（最近的在前） */
-function DoneList({ items }: { items: Item[] }) {
-  const [diag, setDiag] = useState<{ key: string; status: string; summary?: string }[]>([])
-  useEffect(() => void runLocal<{ run: { steps: { key: string; status: string; summary?: string }[] } | null }>('diagnosis.get', {}).then((r) => setDiag((r.run?.steps ?? []).filter((s) => s.status === 'done' && s.summary))).catch(() => {}), [])
-  const done = items.filter((i) => i.status === 'done').sort((a, b) => String(b.done_at ?? '').localeCompare(String(a.done_at ?? ''))).slice(0, 12)
-  if (!diag.length && !done.length) return null
-  return (
-    <section className="space-y-3">
-      <h3 className="text-base font-semibold">{tr('plan.done_title')}</h3>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {diag.map((s) => (
-          <div key={s.key} className="rounded-lg border border-border bg-background p-3 text-xs">
-            <div className="font-semibold text-emerald-700 dark:text-emerald-400">✓ {tr(`diagnosis.step_${s.key}`)}</div>
-            <p className="mt-1 text-muted-foreground">{s.summary}</p>
-          </div>
-        ))}
-        {done.map((i) => (
-          <div key={i.id} className="rounded-lg border border-border bg-background p-3 text-xs">
-            <div className="flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">✓ <span className="text-foreground">{i.title}</span></div>
-            {i.done_note && <p className="mt-1 text-muted-foreground">{i.done_note}</p>}
-          </div>
-        ))}
-      </div>
-    </section>
-  )
-}
-
-/** 常用链接：网站、谷歌搜索后台、谷歌分析，和后台里常去的几页 */
-function Links({ ctx }: { ctx: Ctx }) {
-  const site = ctx.channels.find((c) => ['creght_site', 'wordpress', 'website'].includes(c.type))
-  const url = site ? site.live_url || site.preview_url || '' : ''
-  const ext: [string, string][] = [
-    ...(url ? [[tr('plan.link_site'), url] as [string, string]] : []),
-    ['Google Search Console', site?.gsc_property ? `https://search.google.com/search-console?resource_id=${encodeURIComponent(site.gsc_property)}` : 'https://search.google.com/search-console'],
-    ['Google Analytics', 'https://analytics.google.com/'],
-  ]
-  const inner: [string, View, Record<string, string>?][] = [[tr('plan.tab_keywords'), 'search', { tab: 'keywords' }], [tr('plan.tab_links'), 'search', { tab: 'links' }], [tr('plan.link_audit'), 'audit'], [tr('plan.link_geo'), 'geo']]
-  return (
-    <section className="space-y-3">
-      <h3 className="text-base font-semibold">{tr('plan.links')}</h3>
-      <div className="flex flex-wrap gap-2">
-        {ext.map(([label, href]) => (
-          <a key={label} href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-3 py-1.5 text-xs hover:bg-muted/40">{label} ↗</a>
-        ))}
-        {inner.map(([label, v, p]) => (
-          <button key={label} type="button" onClick={() => ctx.go(v, p)} className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-background px-3 py-1.5 text-xs hover:bg-muted/40">{label}</button>
-        ))}
-      </div>
-    </section>
-  )
-}
-
-function Timeline({ day, checkpoints }: { day: number; checkpoints: Checkpoint[] }) {
-  return (
-    <div className="relative pt-1 pb-5">
-      <div className="h-2 overflow-hidden rounded-full bg-muted">
-        <div className="h-full rounded-full bg-primary" style={{ width: `${(day / 90) * 100}%` }} />
-      </div>
-      {[30, 60, 90].map((d) => {
-        const done = checkpoints.some((c) => c.day === d)
-        return (
-          <div key={d} className="absolute top-0 -translate-x-full text-right" style={{ left: `${(d / 90) * 100}%` }}>
-            <div className={cx('ml-auto h-4 w-0.5', done ? 'bg-primary' : 'bg-border')} />
-            <div className={cx('mt-0.5 whitespace-nowrap text-[11px]', done ? 'text-foreground' : 'text-muted-foreground')}>
-              {done && <Check className="mr-0.5 inline size-3" />}Day {d}
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function Checkpoints({ list }: { list: Checkpoint[] }) {
-  const [open, setOpen] = useState<number | null>(list[list.length - 1]?.day ?? null)
-  return (
-    <Panel title={tr('plan.cp_title')}>
-      <div className="divide-y divide-border">
-        {list.map((c) => (
-          <div key={c.day} className="py-2">
-            <button type="button" onClick={() => setOpen(open === c.day ? null : c.day)} className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-sm font-medium">
-              <span>Day {c.day} · <span className="font-normal text-muted-foreground">{String(c.at).slice(0, 10)}</span></span>
-              <ChevronDown className={cx('size-4 text-muted-foreground transition-transform', open === c.day && 'rotate-180')} />
-            </button>
-            {open === c.day && (
-              <div className="mt-2 space-y-3 text-sm">
-                <p className="leading-relaxed">{c.summary}</p>
-                <CpList title={tr('plan.cp_wins')} items={c.wins} />
-                <CpList title={tr('plan.cp_issues')} items={c.issues} />
-                <CpList title={tr('plan.cp_adjust')} items={c.adjustments} />
-                {c.chat_id && (
-                  <Button variant="ghost" size="sm" feedback={false} onClick={() => openChat(c.chat_id!)}>
-                    <MessageSquareText /> {tr('plan.continue_chat')}
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-    </Panel>
-  )
-}
-
-function CpList({ title, items }: { title: string; items: string[] }) {
-  if (!items?.length) return null
-  return (
-    <div>
-      <div className="text-xs font-medium text-muted-foreground">{title}</div>
-      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
-    </div>
-  )
-}
-
-/**
- * 每周的事。执行中：本周在最上面，前几周没做完的挪进本周（标「第 N 周没做完」）；前几周做完的收起来；以后几周折叠。
- * 草稿：按周排开。
- */
-function Weeks({ ctx, items, currentWeek = 0, onChanged, readOnly = false }: { ctx?: Ctx; items: Item[]; currentWeek?: number; onChanged: () => void; readOnly?: boolean }) {
-  const [showLater, setShowLater] = useState(false)
-  const [showPast, setShowPast] = useState(false)
-  const weeks = [...new Set(items.map((i) => i.week))].sort((a, b) => a - b)
-  if (!weeks.length) return null
-  const block = (w: number, list: Item[], head?: ReactNode) => (
-    <div key={w} className="space-y-2">
-      <div className="flex items-center gap-2 text-xs">
-        <span className="font-semibold">{tr('plan.week', { n: w })}</span>
-        {head}
-      </div>
-      <div className="overflow-hidden rounded-xl border border-border bg-background">
-        {list.map((i) => <Row key={i.id} item={i} ctx={ctx} onChanged={onChanged} readOnly={readOnly} currentWeek={currentWeek} />)}
-      </div>
-    </div>
-  )
-  if (readOnly)
-    return (
-      <section className="space-y-4">
-        <h3 className="text-sm font-semibold">{tr('plan.first_weeks')}</h3>
-        {weeks.map((w) => block(w, items.filter((i) => i.week === w)))}
-      </section>
-    )
-  // 本周：先列前几周挪过来的，再列本周的；没做完的在前
-  const open = (i: Item) => (i.status ? 1 : 0)
-  const now = [...items.filter((i) => i.week < currentWeek && !i.status), ...items.filter((i) => i.week === currentWeek)].sort((a, b) => open(a) - open(b))
-  const left = now.filter((i) => !i.status).length
-  const past = items.filter((i) => i.week < currentWeek && i.status)
-  const later = weeks.filter((w) => w > currentWeek)
-  return (
-    <section className="space-y-4">
-      <h3 className="text-sm font-semibold">{tr('plan.weekly')}</h3>
-      {now.length > 0 && block(currentWeek, now, <>
-        <Badge tone="ok">{tr('plan.this_week')}</Badge>
-        <span className="text-muted-foreground">{left ? tr('plan.left', { n: left }) : tr('plan.all_done')}</span>
-        <span className="text-muted-foreground">· {tr('plan.auto_hint')}</span>
-      </>)}
-      {later.length > 0 && (
-        <div className="space-y-4">
-          <Toggle open={showLater} onClick={() => setShowLater((v) => !v)}>{tr('plan.later', { n: later.length })}</Toggle>
-          {showLater && later.map((w) => block(w, items.filter((i) => i.week === w)))}
-        </div>
-      )}
-      {past.length > 0 && (
-        <div className="space-y-4">
-          <Toggle open={showPast} onClick={() => setShowPast((v) => !v)}>{tr('plan.past', { n: past.length })}</Toggle>
-          {showPast && [...new Set(past.map((i) => i.week))].sort((a, b) => b - a).map((w) => block(w, past.filter((i) => i.week === w)))}
-        </div>
-      )}
-    </section>
-  )
-}
-
-function Toggle({ open, onClick, children }: { open: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" onClick={onClick} aria-expanded={open} className="inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-      {children}
-      <ChevronDown className={cx('size-3.5 transition-transform', open && 'rotate-180')} />
-    </button>
-  )
-}
-
-function Row({ item: i, ctx, onChanged, readOnly, currentWeek, compact = false }: { item: Item; ctx?: Ctx; onChanged: () => void; readOnly: boolean; currentWeek: number; compact?: boolean }) {
-  const a = i.action
-  const carried = !readOnly && !i.status && (i.scope === 'month' ? i.week + 3 : i.week) < currentWeek
-  return (
-    <div className={cx('flex flex-wrap items-start gap-3 border-b border-border px-4 py-3 last:border-b-0', i.status && 'opacity-60')}>
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          {!compact && <Who who={i.who} />}
-          {i.area && !compact && <Badge>{tr(`plan.area_${i.area}`)}</Badge>}
-          <span className={cx('text-sm font-medium [overflow-wrap:anywhere]', i.status === 'skipped' && 'line-through')}>{i.title}</span>
-          {i.status === 'done' && <Badge tone="ok">{tr(i.done_by === 'auto' ? 'plan.auto_done' : i.done_by === 'ai' ? 'plan.ai_done' : 'plan.done')}</Badge>}
-          {i.status === 'skipped' && <Badge>{tr('plan.skipped')}</Badge>}
-          {carried && <Badge tone="warn">{tr('plan.carried', { n: i.week })}</Badge>}
-        </div>
-        {i.status === 'done' && i.done_note ? (
-          <p className="flex items-start gap-1 text-xs text-emerald-700 dark:text-emerald-400 [overflow-wrap:anywhere]"><Check className="mt-0.5 size-3 shrink-0" />{i.done_note}</p>
-        ) : (
-          i.why && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{i.why}</p>
-        )}
-        {!!i.posts?.length && (
-          <details className="text-xs text-muted-foreground">
-            <summary className="cursor-pointer hover:text-foreground">{tr('plan.item_posts', { n: i.posts.length })}</summary>
-            <ul className="mt-1 space-y-0.5 pl-4">
-              {i.posts.map((p) => (
-                <li key={p.id} className="[overflow-wrap:anywhere]">
-                  {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">{p.title}</a> : p.title}
-                  {' · '}{p.status === 'published' ? tr('plan.item_post_stat', { views: p.views, eng: p.engagement }) : tr('plan.item_post_unpub')}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-      </div>
-      {!readOnly && (
-        <div className="flex shrink-0 items-center gap-1">
-          {!i.status && a?.kind === 'go' && ctx && (
-            <Button size="sm" feedback={false} onClick={() => ctx.go(a.view, a.params)}>
-              {tr('plan.go')} <ArrowRight />
-            </Button>
-          )}
-          {/* 交给助手的：带上这条计划项，助手做完自己标上 */}
-          {!i.status && a?.kind === 'task' && (
-            <TaskButton task={a.task} input={{ ...((a.input as object) ?? {}), plan_item_id: i.id }} onFinished={onChanged}>{tr('plan.go')}</TaskButton>
-          )}
-          <RowMenu item={i} onChanged={onChanged} />
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** 手动标做完 / 不做 / 撤销：大多数会自动判断，收进「···」里 */
-function RowMenu({ item: i, onChanged }: { item: Item; onChanged: () => void }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [open])
-  const mark = (status: '' | 'done' | 'skipped') => async () => {
-    await runLocal('plan.mark', { id: i.id, status })
-    setOpen(false)
-    onChanged()
-  }
-  const item = 'flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-muted'
-  return (
-    <div ref={ref} className="relative">
-      <Button size="icon-sm" variant="ghost" feedback={false} aria-label={tr('plan.more')} onClick={() => setOpen((v) => !v)}>
-        <MoreHorizontal />
-      </Button>
-      {open && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-border bg-background p-1 shadow-lg">
-          {i.status ? (
-            <button type="button" className={item} onClick={mark('')}>
-              <Undo2 className="size-4" />{tr(i.done_by === 'auto' ? 'plan.undo_auto' : 'plan.undo')}
-            </button>
-          ) : (
-            <>
-              <button type="button" className={item} onClick={mark('done')}><Check className="size-4" />{tr('plan.mark_done')}</button>
-              <button type="button" className={item} onClick={mark('skipped')}><X className="size-4" />{tr('plan.skip')}</button>
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** 总览上的计划卡片：第几天、目标进度一行、这周还剩几件事、检查点到了 */
-export function PlanCard({ ctx }: { ctx: Ctx }) {
-  const [data, setData] = useState<Data | null>(null)
-  useEffect(() => void runLocal<Data>('plan.get', {}).then(setData).catch(() => setData(null)), [ctx.rev])
-  if (!data) return null
-  const plan = data.plan
-  if (!plan || plan.status === 'draft')
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background p-4">
-        <div className="space-y-1">
-          <div className="text-sm font-semibold">{plan ? tr('plan.card_draft') : tr('plan.card_none')}</div>
-          <p className="text-xs text-muted-foreground">{plan ? tr('plan.card_draft_desc') : tr('plan.card_none_desc')}</p>
-        </div>
-        <Button size="sm" feedback={false} onClick={() => ctx.go('plan')}>{tr('plan.card_open')} <ArrowRight /></Button>
-      </div>
-    )
-  const pos = data.position
-  const left = (data.items ?? []).filter((i) => !i.status && i.week <= (pos?.week ?? 0)).length
-  // 现在最该做的 3 件（和看板同一个顺序：前几周没做完的在前）
-  const next = (data.items ?? []).filter((i) => !i.status).sort((a, b) => a.week - b.week).slice(0, 3)
-  return (
-    <button type="button" onClick={() => ctx.go('plan')} className="block w-full cursor-pointer space-y-3 rounded-xl border border-border bg-background p-4 text-left hover:bg-muted/30">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="text-sm">
-          <span className="font-semibold">{tr('plan.title')}</span>
-          <span className="ml-2 text-muted-foreground">
-            {plan.status === 'done' ? tr('plan.finished') : `${tr('plan.day', { n: Math.min(pos?.day ?? 1, 90) })} / 90 · ${tr(`plan.phase_name_${pos?.phase ?? 1}`)}`}
-          </span>
-        </div>
-        <span className="text-xs">
-          {data.checkpoint_due ? <span className="font-medium text-primary">{tr('plan.cp_due', { n: data.checkpoint_due })}</span> : plan.status !== 'done' && (left ? tr('plan.card_left', { n: left }) : tr('plan.all_done'))}
-        </span>
-      </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-        <div className="h-full rounded-full bg-primary" style={{ width: `${(Math.min(pos?.day ?? 0, 90) / 90) * 100}%` }} />
-      </div>
-      {plan.status !== 'done' && next.length > 0 && (
-        <ul className="space-y-1.5">
-          {next.map((i) => (
-            <li key={i.id} className="flex items-center gap-2 text-xs">
-              <Who who={i.who} />
-              <span className="min-w-0 flex-1 truncate">{i.title}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </button>
-  )
+export function PlanCard({ctx}:{ctx:Ctx}){
+  const [board,setBoard]=useState<any>(null)
+  useEffect(()=>{runLocal('growth.board',{}).then(setBoard).catch(()=>{})},[ctx.rev])
+  return <button type="button" onClick={()=>ctx.go('plan')} className="flex w-full items-center justify-between rounded-xl border bg-background p-4 text-sm hover:bg-muted/30"><span>{t('this_week')} {board?`${board.done}/${board.total}`:'—'}</span><ArrowRight className="h-4 w-4"/></button>
 }

@@ -64,14 +64,11 @@ annulo run diagnosis.geoRun --input '{"id":"<id>"}'
 ## 5. 起草 90 天计划
 
 报开始（`step: plan`, `status: running`），照 `tasks/draft-plan.md` 做完（包括最后的 `plan.activate`，按推荐的那档开始执行）。起草时用上前面几步的结果：
-- 网站检查出的严重问题，排进第 1 周修（`who: ai` 能修的交给助手；网站是只读的 `website` 类型时，AI 写修改方案、`who: you` 用户自己改）；
-- 关键词的主题，排成第 1 阶段每周要做的页面；
-- AI 搜索检测里没推荐你、推荐了别家的问题，排成要写的内容；
-- 推荐的竞品，第 1 周排一件「确认竞品」（`who: you`）；
-- 没连谷歌数据的，第 1 周排「连接谷歌数据」（`who: you`，动作去总览 `{"kind":"go","view":"overview"}`）。
-- 起步清单只剩输入网址、确认资料和这次分析，别的设置都排进第 1 周：`catalog.views` 里有询盘（`leads`）的，排「验证网站留言能收到」（`who: you`）；产品运营（`profile` 里没有 `goal` 或 `activation_event`）排「写清增长目标：注册、激活、付费分别是什么事件」（`who: you`，去 `company`）。
+- 按实际基线给目标、阶段方向和 focus，不传 items/weekly，不预排每周事项。
+- growth.rebuild 自动把严重问题、关键词主题、AI 未推荐的问题合成统一候选并挑本周；读取 growth.board，说明最先做的两三件事。
+- 连接 Google、确认竞品、验证询盘等用户配置事项仍从起步清单/今日概览提示，不写进增长事项凑数。
 
-存好、开始执行后报 `done`，`summary` 写按哪档目标开始、第 1 周你要做和 AI 要做的各几件。起草失败报 `failed`。
+存好、激活后报 done，summary 写目标档位和本周重点。失败报 failed，不伪造结果。
 
 ## 6. 收尾
 

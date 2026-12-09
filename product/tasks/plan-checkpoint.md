@@ -1,50 +1,12 @@
 ---
 name: 增长计划检查点
-description: 计划到了第 30 / 60 / 90 天：对着开始时的基线看谷歌数据、询盘和做了的事，写结论；30、60 天排下一阶段每周的事，90 天做总复盘
+description: 到期自动比较基线、当前指标和上线效果，调整目标及侧重
 ---
 
-参数：`day`（30 / 60 / 90，可以没有，按计划进度算）。
+参数：`plan_id`（到期行）；手动调用可带 day。
 
-## 1. 拿数据
-
-```bash
-annulo run plan.checkpointContext --input '{"day":30}'
-```
-
-输出里：`progress` 每个目标的基线、现在、目标和完成度；`items` 计划项做没做（`auto` 是按数据自动判断的）；`gsc.top_pages` 谷歌展示最多的页面（和上一个 28 天比）、`keywords` 在做的和排上了的词；
-`keyword_map` 关键词地图（每个主题的目标页面、走到哪一步：none 没页面 / topic 有选题 / draft 写好没发 / live 已上线 / shown 有展示 / top30 / top10，展示、点击、落在这个页面的询盘）、`backlinks` 外链（在线、丢了几条，按类型）；`leads` 计划开始后的询盘按落地页、来源分；`social`（有社媒账号才有）计划开始以来社媒发了几条、按平台（`by_platform`：发布数、新增阅读和互动、带链接的帖子数、带来的询盘）、按计划项（`by_plan_item`）、表现最好和最差的帖子（`best` / `worst`）、没挂在任何计划项上的帖子数（`unattributed_posts`）；`changes` 改动上线后复查的结论；`growth` 这周的增长机会；`catalog` 下一阶段计划项能用的动作（同起草计划，只能用这里的）。
-
-谷歌数据有 2~3 天延迟、新页面收录要一两周，下结论时考虑进去；数据太少（展示不到几百）就说「还看不出趋势」，不硬下结论。
-
-## 2. 写结论
-
-- `summary`：一段话，和开始时比变了多少（三层分开说：做了多少、谷歌展示和排名、点击和询盘），离目标还差多少；
-- `wins`：哪些做法有效（按 `keyword_map` 说哪些主题的页面起来了；具体到页面、主题、来源：「/blog/xxx 展示从 0 到 800」「询盘 3 条里 2 条落在产品页 xxx」）；
-- `issues`：哪些没起色、为什么（没收录、词太难、计划项没做）；
-- 有 `social` 时，`wins` / `issues` 里要说社媒：哪个平台、哪类内容互动好、带来了几条询盘，哪个平台发了没动静（阅读和互动都很低、没带链接）；
-- `adjustments`：下一阶段怎么调。
-
-## 3. 排下一阶段（30、60 天）
-
-`items` 排下一阶段每周的事（第 2 阶段第 5~8 周，第 3 阶段第 9~13 周），每周 3~5 件，格式同起草计划，每件写 `who`（`you` 用户本人做 / `ai` 助手做）。下一阶段原来按月排的粗事项（`scope: month`）会被换掉，有用的拆进每周里。按数据排：社媒按 `social` 来（互动高、带来询盘的平台和内容类型加量，发了没动静的平台减量或换写法，没带链接的补上），排在 4~30 位的词优先补内容、点击率低的页面改标题描述、有效的主题继续写、外链和社媒分发跟上、没做完的重要事项挪进来。
-目标明显定高或定低了，可以带 `targets`（只写要改的指标）；阶段重点要改带 `phases`（三个阶段都写上）。
-
-## 4. 90 天：总复盘
-
-`day` 是 90 时不排 `items`：`summary` 写目标逐项达成了多少，`wins` 写最有效的做法（按页面、主题、外链来源），`adjustments` 写下一个 90 天的建议。存完计划就结束了，告诉用户可以在「增长计划」页起草下一个 90 天。
-
-## 5. 存
-
-```bash
-cat > /tmp/checkpoint.json <<'JSON'
-{ "day": 30, "summary": "…", "wins": ["…"], "issues": ["…"], "adjustments": ["…"], "items": [ { "week": 5, "area": "content", "who": "ai", "title": "…", "why": "…", "action": { "kind": "go", "view": "search", "params": { "tab": "keywords" } } } ] }
-JSON
-annulo run plan.saveCheckpoint --input @/tmp/checkpoint.json
-```
-
-存完回复用户：一句话总结、最有效的一两件事、下一阶段第一周做什么。用户接着提意见就改了再存一次（同一个 `day` 会覆盖）。
-
-## 规则
-
-- 数字都从输出里来，不编；
-- 用用户的话（「谷歌展示次数」「点击」「询盘」），用界面语言写。
+1. 调 plan.get；若传了 plan_id 且当前 active 计划 ID 不同，停止（旧计划已结束）。调用 plan.checkpointContext，读取当前最早到期且未完成的检查点。尚未到期或已经完成就结束，不重写旧结论。
+2. 比较 progress、baseline、changes、keywords、keyword_map、social 和增长事项。写 summary / wins / issues / adjustments。低样本说尚不能判断，不把暂无数据说成零效果；前后变化不等于因果关系。
+3. 第 30、60 天按数据调整 targets（仅需修改的指标）和 focus: site|content|conversion；**不传 items，不预排下一阶段周任务**。第 90 天写总复盘。
+4. `plan.saveCheckpoint({day,summary,wins,issues,adjustments,targets?,focus?})`，存当前对话 ID；自动推进下个检查点日期，90 天结束计划。然后 growth.rebuild 按数据更新候选与本周事项。
+5. 回复主要结论与下一步。用户在同一段对话补充意见时允许重存同一个 day，不新开对话。

@@ -1,0 +1,26 @@
+{
+  "name": "AI 说错的纠正",
+  "desc": "用户标出 AI 把公司或产品说错的地方，一个问题在一个 AI 上一条：标出 → 改官网 → 下一轮检测后用户判断改口没有 → 确认后给客户看",
+  "json_schema": {
+    "type": "object",
+    "required": ["channel_id", "question_id", "engine"],
+    "properties": {
+      "channel_id": { "type": "string", "description": "哪个独立站渠道" },
+      "question_id": { "type": "string", "description": "哪个品牌问题（geo_questions）" },
+      "question": { "type": "string", "description": "问题原文（冗余存，问题改了也能看）" },
+      "engine": { "type": "string", "description": "哪个 AI 引擎（和 geo_results.engine 一样）" },
+      "result_id": { "type": "string", "description": "说错的那条回答（geo_results）" },
+      "report": { "type": "string", "description": "用户写的：哪里说错了、实际是什么" },
+      "status": { "type": "string", "description": "open 已标出待处理 / site_fixed 官网已改，等下一轮检测 / still_wrong 下一轮还是错 / corrected 已改口 / dismissed 不处理" },
+      "site_fix_note": { "type": "string", "description": "官网改了什么（哪个页面、补了哪句话）" },
+      "site_fixed_at": { "type": "string", "description": "登记官网已改的时间 ISO8601；之后这个 AI 对这个问题的新回答才拿来对比" },
+      "recheck_result_id": { "type": "string", "description": "用户判断时看的那条新回答（geo_results）" },
+      "resolved_at": { "type": "string", "description": "判断为已改口或还是错的时间 ISO8601" },
+      "client_visible": { "type": "boolean", "description": "运营确认后给客户看：客户后台只显示 client_visible 的纠错和进度" },
+      "client_confirmed_at": { "type": "string", "description": "确认给客户看的时间 ISO8601" },
+      "chat_id": { "type": "string", "description": "处理它的那段对话（问助手 / 改官网），页面上「继续对话」打开它" },
+      "created_at": { "type": "string", "description": "创建时间 ISO8601" },
+      "updated_at": { "type": "string", "description": "最后修改时间 ISO8601" }
+    }
+  }
+}

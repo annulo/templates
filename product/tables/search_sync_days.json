@@ -1,0 +1,24 @@
+{
+  "name": "search_sync_days",
+  "desc": "每日明细同步检查点，空日期也标记，逐次回填16个月",
+  "json_schema": {
+    "type": "object",
+    "properties": {
+      "channel_id": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string"
+      },
+      "rows": {
+        "type": "number"
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "synced_at": {
+        "type": "string"
+      }
+    }
+  }
+}
