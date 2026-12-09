@@ -13,6 +13,41 @@ import type { Ctx } from "./types";
 const metrics = ["clicks", "impressions", "ctr", "position"];
 const colors = ["#2563eb", "#8b5cf6", "#0d9488", "#d97706"];
 const dimensions = ["query", "page", "country", "device", "date"];
+
+// 先显示上次的结果，再在后台去 Google 取最新的（gsc.range 每次要几秒）。
+// 存在浏览器的 localStorage：每个项目一个源（<项目>.localhost），天然按项目分开；只留最近 CACHE_MAX 份，存满了就丢最旧的。
+// 默认时间段（近 28 天、结束于 3 天前）每天会往后挪一天，key 里写 default，第二天打开也能先显示昨天存的
+const CACHE_KEY = "annulo.gsc.range.v1";
+const CACHE_MAX = 12;
+type Cached = { key: string; at: number; data: any };
+function cacheRead(key: string): Cached | null {
+  try {
+    const list: Cached[] = JSON.parse(localStorage.getItem(CACHE_KEY) || "[]");
+    return list.find((c) => c.key === key) ?? null;
+  } catch {
+    return null;
+  }
+}
+function cacheWrite(key: string, data: any) {
+  try {
+    const list: Cached[] = JSON.parse(localStorage.getItem(CACHE_KEY) || "[]").filter((c: Cached) => c.key !== key);
+    list.unshift({ key, at: Date.now(), data });
+    for (let n = Math.min(list.length, CACHE_MAX); n > 0; n--) {
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(list.slice(0, n)));
+        return;
+      } catch {
+        // 存不下：少存几份再试
+      }
+    }
+  } catch {
+    // localStorage 用不了就只是没有缓存
+  }
+}
+const ago = (ms: number) => {
+  const m = Math.round((Date.now() - ms) / 60000);
+  return m < 1 ? tr("console.cache_now") : m < 60 ? tr("console.cache_min", { n: m }) : m < 1440 ? tr("console.cache_hour", { n: Math.round(m / 60) }) : tr("console.cache_day", { n: Math.round(m / 1440) });
+};
 export default function GoogleSearch({
   ctx,
   params,
@@ -39,7 +74,9 @@ export default function GoogleSearch({
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [page, setPage] = useState(0),
-    [revision, refresh] = useState(0);
+    [revision, refresh] = useState(0),
+    [cachedAt, setCachedAt] = useState(0);
+  const defaultStart = new Date(Date.parse(latest) - 27 * 86400000).toISOString().slice(0, 10);
   useEffect(() => {
     setFilters({});
     setData(null);
@@ -48,16 +85,27 @@ export default function GoogleSearch({
   useEffect(() => {
     if (!channel?.gsc_property || channel.gsc_link_disabled) return;
     let cancelled = false;
+    const isDefault = period.start === defaultStart && period.end === latest;
+    const key = JSON.stringify([channel.id, channel.gsc_property, isDefault ? "default" : [period.start, period.end], filters]);
+    // 有存过的先显示，不再等几秒的空白；刷新按钮（revision）也先保留当前的数
+    const hit = cacheRead(key);
+    if (hit) {
+      setData(hit.data);
+      setCachedAt(hit.at);
+    } else setCachedAt(0);
     setLoading(true);
     setError("");
     runLocal("gsc.range", { channel_id: channel.id, ...period, ...filters })
       .then((r) => {
-        if (!cancelled) setData(r);
+        if (cancelled) return;
+        setData(r);
+        setCachedAt(0);
+        cacheWrite(key, r);
       })
       .catch((e) => {
         if (!cancelled) {
-          setError(e.message);
-          setData(null);
+          setError(hit ? tr("console.cache_stale", { ago: ago(hit.at), error: e.message }) : e.message);
+          if (!hit) setData(null);
         }
       })
       .finally(() => {
@@ -204,7 +252,7 @@ export default function GoogleSearch({
           {error && <Notice tone="error">{error}</Notice>}
           {loading && (
             <p role="status" className="text-sm text-muted-foreground">
-              {tr("console.loading")}
+              {cachedAt ? tr("console.cache_updating", { ago: ago(cachedAt) }) : tr("console.loading")}
             </p>
           )}
           {!data && !error ? (
@@ -213,7 +261,8 @@ export default function GoogleSearch({
             data && (
               <div
                 className={
-                  loading
+                  // 先显示的是存着的数：照常能看能点，不灰掉；没存过、在等新数时才灰
+                  loading && !cachedAt
                     ? "pointer-events-none opacity-50 space-y-5"
                     : "space-y-5"
                 }

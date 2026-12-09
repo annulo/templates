@@ -809,7 +809,13 @@
     "filter": "筛选",
     "invalid_url": "请输入有效的网址",
     "add_week": "加到本周要做",
-    "added_week": "已加到本周要做"
+    "added_week": "已加到本周要做",
+    "cache_updating": "显示的是{ago}存的数据，正在取最新的…",
+    "cache_stale": "读不到最新数据，先显示{ago}存的：{error}",
+    "cache_now": "刚才",
+    "cache_min": "{n} 分钟前",
+    "cache_hour": "{n} 小时前",
+    "cache_day": "{n} 天前"
   },
   "nav": {
     "indexing": "Google 收录",

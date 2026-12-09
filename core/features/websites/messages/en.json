@@ -809,7 +809,13 @@
     "filter": "Filter",
     "invalid_url": "Enter a valid URL",
     "add_week": "Add to this week",
-    "added_week": "Added to this week"
+    "added_week": "Added to this week",
+    "cache_updating": "Showing data saved {ago}; fetching the latest…",
+    "cache_stale": "Couldn't fetch the latest data; showing what was saved {ago}: {error}",
+    "cache_now": "just now",
+    "cache_min": "{n} min ago",
+    "cache_hour": "{n} h ago",
+    "cache_day": "{n} d ago"
   },
   "nav": {
     "indexing": "Google indexing",
