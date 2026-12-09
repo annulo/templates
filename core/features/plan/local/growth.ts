@@ -4,7 +4,7 @@ import { originsJson } from '../lib/origins'
 import { create as createLanding } from './landing'
 import { backfillCorrections } from './_geo_fix'
 
-export const cloud = ['scan', 'list', 'board', 'mark', 'markSeen', 'add', 'choose', 'toContent', 'merge', 'rebuild']
+export const cloud = ['scan', 'list', 'board', 'mark', 'markSeen', 'add', 'choose', 'toContent', 'merge', 'rebuild', 'more']
 export const parse = <T,>(v: any, fallback: T): T => { try { return typeof v === 'string' ? JSON.parse(v) : v ?? fallback } catch { return fallback } }
 export function all(ctx: any, table: string): any[] {
   const rows: any[] = []; let cursor = ''
@@ -182,6 +182,13 @@ function siteFor(ctx:any,id?:string):string{
   const sites=all(ctx,'channels').filter(c=>SITE_TYPES.includes(c.type)&&c.status!=='disabled').sort((a,b)=>Number(b.type==='creght_site')-Number(a.type==='creght_site'))
   if(!sites.length)throw Error(L(ctx,'做落地页要先有一个能发布的网站：到「网站和账号」接入 creght 站点或 WordPress','A landing page needs a publishable site first: connect a creght site or WordPress under Sites & accounts'))
   return sites[0].id
+}
+/** 这周的做完了、想多做：从「还可以做」里按价值再挑 n 件（默认 3）进本周；严重问题优先，和 board 的候选同一个顺序 */
+export function more(input:{n?:number},ctx:any){
+  const n=Math.max(1,Math.min(10,Number(input?.n)||3))
+  const picked=board({},ctx).backlog.slice(0,n)
+  for(const r of picked)ctx.db.update('growth_items',r.id,{week:weekOf(),status:'pending'})
+  return {added:picked.length,ids:picked.map((r:any)=>r.id)}
 }
 export function toContent(input:{id:string;format:'article'|'landing'},ctx:any){
   const item=list({},ctx).items.find(r=>r.id===input.id);if(!item||item.kind!=='new_content')throw Error('Content item not found')

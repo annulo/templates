@@ -8,7 +8,7 @@ description: 一批同类事项在同一段对话里完成：取数、写对照�
 1. `annulo run batch.context --input '{"ids":[...]}'`。只处理这批，同类型一起做。读每条证据，抓当前页面，必要时用 gsc.pageContext / decay.context / audit.report / geo.askContext。来源表的 ID 和渠道不能混用。
 2. 写法优先读用户 `user/prompts/search-meta.md`、`search-expand.md`、`refresh-page.md`，没有再读 `prompts/` 默认文件；同时读本任务的用户写法。不要把本流程、上线要求交给可定制的写法覆盖。
 3. 老页面写 `before / after / reason` 对照；新内容只写简报，并按搜索意图给 `recommendation: article|landing`、`target_queries`、`question_ids`。文章回答信息需求；落地页承接产品、方案、选择或转化需求，允许用户改。无法确定同主题的事项，先读来源证据，确实相同才调 `growth.merge({id,ids,reason})`；不同网站不合并。
-4. `batch.save({id?,kind,summary,rows:[{id,before,after,reason,recommendation?,target_queries?,question_ids?}]})` 存草稿。它记录当前 `ctx.chat_id`。
+4. **一次给了几类事项**（页面上「全部交给助手」）：同一类的存一批，有几类就分几次 `batch.save`，都在这段对话里；按严重问题 → 收录 → 其他的顺序做。`batch.save({id?,kind,summary,rows:[{id,before,after,reason,recommendation?,target_queries?,question_ids?}]})` 存草稿。它记录当前 `ctx.chat_id`。
 5. **草稿存完马上整批做预览（审草稿和预览是一步，不等用户勾选）**：按项目的建站 skill 把这批每一条都改到站点上，**只推预览**；运行必要检查并打开预览确认。`batch.preview({id,url})` 保存真实预览地址。新内容（只写简报的）不做预览。
    然后告诉用户：到增长计划页「审草稿」，对照表和预览一起看，勾选要上线的，再回这段对话确认发布。**本轮停在这里，不自行选中、不发布**。
 6. 用户回到原对话后，重新 `batch.context({id})` 读 `selected_ids`。**这批还没有预览**（老草稿、或第 5 步没做成）：先只把勾选的推到预览站、`batch.preview`，把预览链接给用户，等用户看过再确认。用户在对话里要求改草稿：改好重新 `batch.save`（会清掉旧勾选和预览），再做第 5 步重新推预览。

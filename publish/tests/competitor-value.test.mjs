@@ -117,3 +117,10 @@ test('landing from a competitor item without a site uses the project site (cregh
   const none = context({ channels: [], growth_items: [{ ...ctx.tables.growth_items[0], channel_id: '', landing_id: '' }] })
   assert.throws(() => growth.toContent({ id: 'g', format: 'landing' }, none), /publishable site/)
 })
+
+test('"pick 3 more" moves the top backlog items into this week', () => {
+  const ctx = context({ growth_items: Array.from({ length: 5 }, (_, i) => ({ id: 'b' + i, key: 'b' + i, kind: 'low_ctr', status: 'pending', week: '', active_signal: true, estimated_clicks: 10 - i, evidence: '[]', target_queries: '[]', question_ids: '[]' })) })
+  const r = growth.more({ n: 3 }, ctx)
+  assert.equal(r.added, 3)
+  assert.deepEqual(ctx.tables.growth_items.filter((i) => i.week === growth.weekOf()).map((i) => i.id).sort(), ['b0', 'b1', 'b2'])
+})
