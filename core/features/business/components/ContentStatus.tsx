@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { ExternalLink, Link2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Badge, Button, Dialog, Field, Notice, cx, inputCls } from './ui'
 import Select from './Select'
-import { editableContentStages, manualEntryStage, publishedUrl, type ContentEntry, type ContentWorkspace, type EditableContentStage } from '../lib/contentWorkspace'
+import { editableContentStages, manualEntryStage, manualPostsOf, publishedUrl, type ContentEntry, type ContentWorkspace, type EditableContentStage } from '../lib/contentWorkspace'
 import { runLocal } from '../lib/shuttle'
 import { tr } from '../lib/i18n'
 
@@ -30,7 +30,8 @@ function StatusDialog({ entry, workspace, onChanged, onClose }: Props & { onClos
   const records = recordUrls(entry)
   const filled = links.map(l => l.trim()).filter(Boolean)
   const invalid = filled.some(l => !publishedUrl(l))
-  const needsLink = workspace === 'social' && stage === 'published' && !records.length && !filled.length
+  // 手动登记过平台的（ManualPublish.tsx）不用再填链接
+  const needsLink = workspace === 'social' && stage === 'published' && !records.length && !filled.length && !manualPostsOf(entry.article).length
   const save = async () => {
     setBusy(true); setError('')
     try {

@@ -1768,6 +1768,19 @@
     "partial_queue": "{sent} posted",
     "mark_sent": "Posted",
     "mark_sched": "Scheduled",
-    "mark_failed": "Failed"
+    "mark_failed": "Failed",
+    "view": "View",
+    "view_list": "List",
+    "view_grid": "Grid",
+    "drawer": "Content details",
+    "drawer_close": "Close (Esc)",
+    "drawer_prev": "Previous (←)",
+    "drawer_next": "Next (→)",
+    "status_title": "Change status",
+    "status_change": "Change the status of “{title}”",
+    "status_archived_hint": "Move to Archived, out of Drafts; you can change it back anytime",
+    "media_n": "{n} images",
+    "manual_done": "I posted it",
+    "manual_done_hint": "Posted it yourself on Xiaohongshu, Douyin, WeChat Channels…: record where, the link and the date"
   }
 }

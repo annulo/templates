@@ -802,5 +802,32 @@
     "legacy_separate": "This account uses a legacy connection. Add an account through official authorization below; the original account and history are kept.",
     "bind_failed": "Account creation has not been confirmed. Refresh the account status and try again.",
     "back": "Back"
+  },
+  "manual_pub": {
+    "status_hint": "Mark after posting yourself on Xiaohongshu, Douyin and the like; note where it went",
+    "mark_title": "Mark as published",
+    "add_title": "Record where it was published",
+    "hint": "For platforms Annulo can't post to (Xiaohongshu, Douyin, WeChat Channels, Official Accounts…), post it yourself and record it here: where, link and date.",
+    "platforms_label": "Published on",
+    "other": "Other",
+    "other_ph": "Platform name",
+    "links_label": "Links (optional)",
+    "links_hint": "Open them straight from the publishing records",
+    "date_label": "Published on (date)",
+    "save": "Save",
+    "mark_only": "Just mark as published",
+    "saved": "Publication recorded",
+    "records_title": "Recorded manually",
+    "add": "Add platform",
+    "add_menu": "Record a manual post",
+    "by_hand": "Recorded manually",
+    "remove": "Remove this record",
+    "chip_title": "Recorded manually: {name}",
+    "platforms": {
+      "wechat_channels": "WeChat Channels",
+      "weibo": "Weibo",
+      "kuaishou": "Kuaishou",
+      "tiktok": "TikTok"
+    }
   }
 }

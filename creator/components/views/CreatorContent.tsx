@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, AtSign, Boxes, Check, CheckCircle2, Copy, FilePenLine, Wand2, Download, Loader, MoreHorizontal, RefreshCw, Pencil, Plus, Repeat2, Send, Trash2, X, Sparkles, ChevronDown, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, AtSign, ClipboardCheck, Boxes, Check, CheckCircle2, Copy, FilePenLine, Wand2, Download, Loader, MoreHorizontal, RefreshCw, Pencil, Plus, Repeat2, Send, Trash2, X, Sparkles, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import InspirationLibrary, { InspirationReferences } from '../InspirationLibrary'
 import { WritingBriefPage } from '../ContentEvidence'
 import { NotionLogo } from '../BrandIcons'
 import { ArticleEditor, ArticleView, draftOf, patchOf, sameDraft, type ArticleDraft } from '../ArticleEditor'
-import ArticleStatusControl from '../ArticleStatus'
+import { CreatorStatus, ManualPublishDialog, ManualRecords } from '../ManualPublish'
+import { parseManualPosts, platformOf } from '../../lib/manualPosts'
 import { articleStatus, type ContentStatus } from '../../lib/articleStatus'
 import { TYPE_META, TypeBadge, typeOf, type ArticleType } from '../ArticleTypes'
 import { PublishDialog, PublishRecords } from '../ArticlePublish'
@@ -143,7 +144,8 @@ export default function Content({ ctx, params, setParam, inspiration = false, pl
     for (const p of posts) if (p.status === 'published') (to[p.article_id!] ??= []).push(p)
     return to
   }, [posts, pubs])
-  const statusOf = (a: Article): ContentStatus => articleStatus(a, !!publishedTo[a.id]?.length)
+  // 手动登记过平台的（小红书、抖音这些自己发的，ManualPublish.tsx）也算发出去了
+  const statusOf = (a: Article): ContentStatus => articleStatus(a, !!publishedTo[a.id]?.length || parseManualPosts(a.manual_posts).length > 0)
 
   const writer = useTask(WRITE_TASK, load)
   // 新建内容「让 AI 写」、选题「写成文章」走的是「在这条上做」（work-on-content），列表上的进行中提示和按钮能不能点看它
@@ -386,13 +388,18 @@ function Articles({ ctx, publishedTo, openVersion, list, status, setStatus, type
       <div className="overflow-hidden rounded-xl border border-border bg-background">
         {shown.map((a) => {
           // 发到了哪些账号：点标签打开这篇、定位到那条发布记录。宽屏和状态标签一列、右边对齐；手机上放到标题下面换行，不挤标题
-          const chips = !!publishedTo[a.id]?.length && publishedTo[a.id].map((v) => {
+          const manual = parseManualPosts(a.manual_posts)
+          const chips = !!(publishedTo[a.id]?.length || manual.length) && [...(publishedTo[a.id] ?? []).map((v) => {
             const ch = ctx.channels.find((c) => c.id === v.channel_id)
             const Icon = ch ? CHANNEL_TYPES[ch.type]?.icon : undefined
             const label = ch ? ch.name : tr('content.removed_channel')
             const full = ch ? `${CHANNEL_TYPES[ch.type]?.label ?? ''} · ${ch.name}` : label
             return <button key={v.id} type="button" onClick={(e) => { e.stopPropagation(); openVersion(a.id, v.id) }} title={tr('content.open_version', { name: full })} className="inline-flex h-5 max-w-56 cursor-pointer items-center gap-1 rounded border border-border bg-muted/40 px-1.5 text-[11px] text-muted-foreground hover:border-primary/40 hover:text-primary-text">{Icon && <Icon size={11} />}<span className="truncate">{label}</span></button>
-          })
+          }), ...manual.map((m) => {
+            // 手动登记的平台：没有账号，只显示平台名
+            const { label, icon: Icon } = platformOf(m)
+            return <button key={'m' + m.id} type="button" onClick={(e) => { e.stopPropagation(); openVersion(a.id, `manual-${m.id}`) }} title={tr('manual_pub.chip_title', { name: label })} className="inline-flex h-5 max-w-56 cursor-pointer items-center gap-1 rounded border border-dashed border-border bg-muted/40 px-1.5 text-[11px] text-muted-foreground hover:border-primary/40 hover:text-primary-text"><Icon size={11} /><span className="truncate">{label}</span></button>
+          })]
           // 内容没有类型（发的时候才挑发成图文、视频还是长文）；正文是上次发的那份文案，不显示
           const sub = a.summary
           return (
@@ -408,7 +415,7 @@ function Articles({ ctx, publishedTo, openVersion, list, status, setStatus, type
             <div className="flex shrink-0 flex-col items-end justify-between gap-2 self-stretch">
               <span className="flex items-center gap-1">
                 <RowMore items={[{ label: tr('files.copy_ref'), icon: <AtSign className="size-4" />, onSelect: () => void copyRefs([refOf('articles', a.id)]) }]} onRewrite={() => onRewrite(a)} onCopy={() => onCopy(a)} onDelete={() => onDelete(a)} />
-                <ArticleStatusControl article={a} status={a.status as ContentStatus} onChanged={onChanged} />
+                <CreatorStatus article={a} status={a.status as ContentStatus} onChanged={onChanged} />
               </span>
               {chips && <span className="hidden max-w-md flex-wrap items-center justify-end gap-1.5 md:flex">{chips}</span>}
             </div>
@@ -525,6 +532,9 @@ export function ArticleDetail({ ctx, a, all, posts, pubs, focus, displayStatus, 
   const [asking, setAsking] = useState(false)
   const [note, setNote] = useState('')
   const [publishing, setPublishing] = useState(false)
+  // 手动登记发布的弹窗（ManualPublish.tsx）：mark 是从状态「已发布」进来的（可以不选平台），add 是再登记一个平台
+  const [recording, setRecording] = useState<'' | 'mark' | 'add'>('')
+  const hasManual = parseManualPosts(a.manual_posts).length > 0
   // 交给 AI 的弹窗：打开时停在哪种做法、预先选哪条模板自带的预设（稿子的「AI 写成正文」是 from_draft）
   const [aiOpen, setAiOpen] = useState<{ mode?: PresetMode; preset?: string } | null>(null)
   const setRewritingOpen = (v: boolean) => setAiOpen(v ? { mode: 'new' } : null)
@@ -708,7 +718,7 @@ export function ArticleDetail({ ctx, a, all, posts, pubs, focus, displayStatus, 
             {/* 文件夹里打开着文件：先退回点进来的地方（全部文件、某个目录），再回内容列表 */}
             <Button variant="ghost" size="icon-sm" onClick={back} aria-label={tr('content.back')} title={tr('content.back')} className="-ml-2 shrink-0 text-muted-foreground"><ArrowLeft /></Button>
             {/* 手机上一行放不下：状态收进「更多」菜单 */}
-            <div className="hidden sm:block">{statusControl ?? <ArticleStatusControl article={a} status={displayStatus as ContentStatus} onChanged={onChanged} disabled={locked} />}</div>
+            <div className="hidden sm:block">{statusControl ?? <CreatorStatus article={a} status={displayStatus as ContentStatus} onChanged={onChanged} disabled={locked} />}</div>
           </div>
           <div className="flex shrink-0 items-center justify-end gap-1.5 sm:flex-wrap sm:gap-2">
             {/* 编辑中：取消（有没存的）/ 完成、保存；没在编辑但稿子改了：编辑、保存。保存一次存正文和稿子 */}
@@ -741,12 +751,13 @@ export function ArticleDetail({ ctx, a, all, posts, pubs, focus, displayStatus, 
                     ['draft', tr('content.a_draft'), FilePenLine],
                     ['published', tr('content.a_published'), CheckCircle2],
                   ] as const).map(([v, label, Icon]) => (
-                    <button key={v} type="button" role="menuitemradio" aria-checked={manualStatus === v} disabled={locked || !!busy} className={cx(item, 'disabled:cursor-default disabled:opacity-50')} onClick={() => { setMoreOpen(false); if (v !== manualStatus) void setManualStatus(v) }}>
+                    <button key={v} type="button" role="menuitemradio" aria-checked={manualStatus === v} disabled={locked || !!busy} className={cx(item, 'disabled:cursor-default disabled:opacity-50')} onClick={() => { setMoreOpen(false); if (v === manualStatus) return; if (v === 'published') setRecording('mark'); else void setManualStatus(v) }}>
                       <Icon className="size-4" /><span className="min-w-0 flex-1">{label}</span>{manualStatus === v && <Check className="size-4 text-primary-text" />}
                     </button>
                   ))}
                   <div role="separator" className="my-1 border-t border-border" />
                 </div>}
+                <button type="button" role="menuitem" className={item} onClick={() => { setMoreOpen(false); setRecording('add') }}><ClipboardCheck className="size-4" />{tr('manual_pub.add_menu')}</button>
                 <button type="button" role="menuitem" className={item} onClick={() => { setMoreOpen(false); void copyRefs([refOf('articles', a.id)]) }}><AtSign className="size-4" />{tr('files.copy_ref')}</button>
                 {(reviser.task?.prompt_file || reviser.task?.prompt_has_default) && <><button type="button" role="menuitem" className={item} onClick={() => { setMoreOpen(false); setRequirementsOpen(true) }}><SlidersHorizontal className="size-4" />{tr('content.revise_req_btn')}</button></>}
                 <div role="separator" className="my-1 border-t border-border" />
@@ -820,7 +831,8 @@ export function ArticleDetail({ ctx, a, all, posts, pubs, focus, displayStatus, 
       </article>}
 
       {inspiration && <InspirationReferences ctx={ctx} targetType="article" targetId={a.id} onChanged={onChanged} />}
-      <PublishRecords ctx={ctx} article={a} posts={posts} pubs={pubs} focus={focus} onChanged={onChanged} onPublish={openPublish} linkedRecords={publicationLinks} detailed={hasFolder} />
+      <PublishRecords ctx={ctx} article={a} posts={posts} pubs={pubs} focus={focus} onChanged={onChanged} onPublish={openPublish} linkedRecords={publicationLinks ?? (hasManual ? <ManualRecords article={a} focus={focus} onChanged={onChanged} onAdd={() => setRecording('add')} /> : undefined)} detailed={hasFolder} />
+      <ManualPublishDialog open={!!recording} article={a} markPublished={recording === 'mark'} onClose={() => setRecording('')} onSaved={onChanged} />
 
       {hasFolder && <FolderPublish open={picking} ctx={ctx} article={a} onClose={() => { setPicking(false); onChanged() }} />}
       <PublishDialog open={publishing} ctx={ctx} article={a} posts={posts} pubs={pubs} scope={publishScope} onClose={() => { setPublishing(false); onChanged() }} onRewrite={() => setRewritingOpen(true)} />

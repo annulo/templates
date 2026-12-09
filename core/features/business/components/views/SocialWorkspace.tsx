@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, Clock, Film, ImagePlus, Layers, Repeat2, Users, Library, Link2, Loader2, PanelRight, Pencil, Plus, Search as SearchIcon, Send, Sparkles, X } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { AlertTriangle, Archive, ArrowLeft, Check, CheckCircle2, FilePenLine, RefreshCw, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Clock, LayoutGrid, List, Film, ImagePlus, Layers, Repeat2, Users, Library, Link2, Loader2, PanelRight, Pencil, Plus, Search as SearchIcon, Send, Sparkles, X } from 'lucide-react'
 import { typeOf } from '../../local/_types'
 import { draftOf, patchOf, sameDraft, type ArticleDraft } from '../ArticleEditor'
 import { typePlatforms } from '../ArticleTypes'
@@ -14,11 +14,13 @@ import { AccountList, NewDraftDialog, accountBlocked, socialAccounts, targetsOf,
 import { lengthOn } from '../../local/_types'
 import { PostStatusBar, PostedView, SentContent } from '../SocialPosted'
 import { StageBadge } from '../ContentStatus'
+import { ManualPublishDialog, ManualRecords } from '../ManualPublish'
+import { platformOf, type ManualPost } from '../../lib/manualPosts'
 import { CHANNEL_TYPES } from '../../lib/channels'
 import { fileSrc } from '../../lib/files'
 import { uploadAssets } from '../../lib/assets'
 import { usePasteFiles } from '../../lib/usePasteFiles'
-import { entryAccountIds, entryMetrics, type ContentData, type ContentEntry, type ContentStage } from '../../lib/contentWorkspace'
+import { entryAccountIds, entryMetrics, entryStage, manualEntryStage, manualPostsOf, type ContentData, type ContentEntry, type ContentStage } from '../../lib/contentWorkspace'
 import { dbCreate, dbList, dbPatch, isSite, runLocal, uploadLocalFile, videoSrc, type Article, type Asset, type Channel } from '../../lib/shuttle'
 import { fieldsFor } from '../../plugins/social/local/_fields'
 import { numLocale, tr } from '../../lib/i18n'
@@ -47,7 +49,7 @@ const firstLine = (t: string) => String(t || '').replace(/<[^>]+>/g, '').split('
 function keyTime(e: ContentEntry, tab: Tab, posts: any[]): number {
   const mine = e.article ? posts.filter((p) => p.article_id === e.article.id) : e.post ? [e.post] : []
   const at = tab === 'queue' ? mine.filter((p) => p.status === 'scheduled').map((p) => String(p.scheduled_at)).sort()[0]
-    : tab === 'posted' ? mine.filter((p) => p.status === 'published').map((p) => String(p.published_at)).sort().reverse()[0] : ''
+    : tab === 'posted' ? [...mine.filter((p) => p.status === 'published').map((p) => String(p.published_at)), ...manualPostsOf(e.article).map((m) => String(m.published_at))].sort().reverse()[0] : ''
   return Date.parse(at || '') || Date.parse(e.updatedAt) || 0
 }
 const dayKey = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` }
@@ -78,6 +80,9 @@ function guessTargets(a: Article, posts: any[], channels: Channel[]): string[] {
   const platform = (a as Article & { target_platform?: string }).target_platform
   return platform ? channels.filter((c) => c.type === platform && !isSite(c)).slice(0, 1).map((c) => c.id) : []
 }
+
+/** 这个账号的平台手动登记过（自己发到了小红书、抖音……）：当它发出去了 */
+const manualCovers = (a: Article | undefined, ch: Channel | undefined) => !!ch && manualPostsOf(a).some((m) => m.platform === ch.type)
 
 type Props = {
   ctx: Ctx
@@ -124,7 +129,7 @@ export default function SocialWorkspace({ ctx, data, entries, params, setParam, 
     if (!e.article) return { sent: [] as string[], sched: [] as string[], unsent: [] as string[] }
     const mine = data.posts.filter((p) => p.article_id === e.article.id)
     const ids = guessTargets(e.article, mine, ctx.channels)
-    const sent = ids.filter((id) => mine.some((p) => p.channel_id === id && p.status === 'published'))
+    const sent = ids.filter((id) => mine.some((p) => p.channel_id === id && p.status === 'published') || manualCovers(e.article, ctx.channels.find((c) => c.id === id)))
     const sched = ids.filter((id) => !sent.includes(id) && mine.some((p) => p.channel_id === id && p.status === 'scheduled'))
     return { sent, sched, unsent: ids.filter((id) => !sent.includes(id) && !sched.includes(id)) }
   }
@@ -188,114 +193,13 @@ export default function SocialWorkspace({ ctx, data, entries, params, setParam, 
   const [full, setFull] = useState('')
   const selectedPosts = selected ? data.posts.filter((p) => p.article_id === selected.id) : []
   const selectedTargets = selected ? guessTargets(selected, selectedPosts, ctx.channels) : []
-  const hasUnsent = selectedTargets.some((id) => !selectedPosts.some((p) => p.channel_id === id && p.status === 'published'))
+  const hasUnsent = selectedTargets.some((id) => !selectedPosts.some((p) => p.channel_id === id && p.status === 'published') && !manualCovers(selected, ctx.channels.find((c) => c.id === id)))
+  // 只手动登记过、没有 Annulo 发出去的帖子：没有可看的已发布帖子，仍在编辑器里看（下面列着登记的平台）
+  const hasSentPost = selectedPosts.some((p) => p.status === 'published')
   const simple = !!selected && !!selectedEntry && typeOf(selected) !== 'article' && full !== selected.id
-  const mode: 'edit' | 'posted' | 'full' | '' = !selected ? '' : simple && (TAB_STAGES.drafts.includes(selectedEntry!.stage) || selectedEntry!.stage === 'scheduled' || (selectedEntry!.stage === 'published' && hasUnsent)) ? 'edit' : simple && selectedEntry!.stage === 'published' ? 'posted' : 'full'
+  const mode: 'edit' | 'posted' | 'full' | '' = !selected ? '' : simple && (TAB_STAGES.drafts.includes(selectedEntry!.stage) || selectedEntry!.stage === 'scheduled' || (selectedEntry!.stage === 'published' && hasUnsent)) ? 'edit' : simple && selectedEntry!.stage === 'published' ? (hasSentPost ? 'posted' : 'edit') : 'full'
 
-  return <div className="-mx-4 -my-4 flex h-[calc(100vh-4.5rem)] min-h-[560px] md:-mx-6">
-    {/* 左：列表 */}
-    <aside className={cx('flex w-80 shrink-0 flex-col border-r border-border bg-muted/20 max-md:w-full max-md:border-r-0', (selected || postEntry) && 'max-md:hidden')}>
-      <div className="space-y-2 px-3 pt-3">
-        <div role="tablist" className="flex gap-0.5 rounded-lg border border-border bg-background p-0.5 text-xs">
-          {tabs.map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-            className={cx('flex-1 cursor-pointer rounded-md px-2 py-1.5 transition-colors', tab === t ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}>
-            {s('tab_' + t)}<span className="ml-1 tabular-nums opacity-60">{inTab(t).length || ''}</span></button>)}
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="relative min-w-0 flex-1">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input type="search" aria-label={s('search')} placeholder={s('search')} value={query} onChange={(e) => setQuery(e.target.value)} className={cx(inputCls, 'h-8 rounded-lg pl-8 text-xs')} />
-          </label>
-          {accounts.length > 1 && <Select variant="inline" className="max-w-32" ariaLabel={s('account')} value={account} onChange={(v) => setParam('account', v)}
-            options={[{ value: '', label: s('all_accounts'), icon: <Users className="size-3.5" /> }, ...accounts.map((c) => { const Icon = CHANNEL_TYPES[c.type]?.icon; return { value: c.id, label: c.name, sub: CHANNEL_TYPES[c.type]?.label, icon: Icon ? <Icon size={14} /> : undefined } })]} />}
-        </div>
-        {tab === 'posted' && entries.some((e) => e.post) && <div role="radiogroup" aria-label={s('src')} className="flex gap-3 text-xs text-muted-foreground">
-          {(['', 'annulo', 'platform'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={src === k} onClick={() => setSrc(k)}
-            className={cx('cursor-pointer hover:text-foreground', src === k && 'font-semibold text-foreground')}>{s('src_' + (k || 'all'))}</button>)}
-        </div>}
-      </div>
-      <div className="relative mt-3 flex items-stretch border-y border-border bg-background">
-        <button type="button" onClick={quickNew} disabled={newBusy} title={quickIds.map((id) => ctx.channels.find((c) => c.id === id)?.name).filter(Boolean).join('、')} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-4 py-2.5 text-sm text-muted-foreground hover:text-foreground disabled:cursor-default disabled:opacity-60">
-          {newBusy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}{s('new')}
-          <span className="min-w-0 truncate text-xs opacity-70">{quickIds.map((id) => CHANNEL_TYPES[ctx.channels.find((c) => c.id === id)?.type as keyof typeof CHANNEL_TYPES]?.label).filter(Boolean).join(' · ')}</span>
-        </button>
-        <button type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={s('new_menu')} onClick={() => setMenu((v) => !v)} className="flex w-11 cursor-pointer items-center justify-center border-l border-border text-muted-foreground hover:text-foreground"><ChevronDown className={cx('size-4 transition-transform', menu && 'rotate-180')} /></button>
-        {menu && <>
-          <div className="fixed inset-0 z-20" onClick={() => setMenu(false)} />
-          <div role="menu" className="absolute top-full left-3 z-30 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-xl border border-border bg-background p-1.5 shadow-lg">
-            <p className="px-2.5 pt-1.5 pb-1 text-xs text-muted-foreground">{s('menu_new')}</p>
-            {!usable.length && <p className="px-2.5 py-2 text-xs text-muted-foreground">{s('acc_none')}</p>}
-            {usable.map((c) => { const Icon = CHANNEL_TYPES[c.type]?.icon; return <button key={c.id} type="button" role="menuitem" onClick={() => void createWith([c.id])} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-accent">
-              {Icon && <Icon size={18} />}<span className="min-w-0 flex-1 truncate">{c.name}</span><span className="shrink-0 text-xs text-muted-foreground">{CHANNEL_TYPES[c.type]?.label}</span></button> })}
-            {usable.length > 1 && <button type="button" role="menuitem" onClick={openMulti} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-accent"><Layers className="size-[18px] text-muted-foreground" />{s('menu_multi')}</button>}
-            <div role="separator" className="my-1.5 border-t border-border" />
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); setReuseQ(''); setReuse(true) }} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-accent"><Repeat2 className="size-[18px] text-muted-foreground" />{s('menu_reuse')}</button>
-            <div role="separator" className="my-1.5 border-t border-border" />
-            <p className="px-2.5 pt-1 pb-1 text-xs text-muted-foreground">{s('menu_settings')}</p>
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); ctx.go('channels') }} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-accent"><Plus className="size-[18px] text-muted-foreground" />{s('menu_manage')}</button>
-          </div>
-        </>}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {!rows.length && <p className="px-4 py-8 text-center text-xs text-muted-foreground">{s('empty_' + tab)}</p>}
-        {rows.map((e) => {
-          const ids = [...new Set([...entryAccountIds(e, data, 'social', tab === 'posted'), ...(e.article && tab !== 'posted' ? guessTargets(e.article, data.posts, ctx.channels) : [])])]
-          const accs = ids.map((id) => ctx.channels.find((c) => c.id === id)).filter(Boolean) as Channel[]
-          const m = tab === 'posted' ? entryMetrics(e, data) : null
-          const on = (!!e.article && e.article.id === params.article) || (!!e.post && !selected && e.post.id === params.post)
-          const article = e.article
-          const ms = times.get(e.key) || 0
-          const inf = e.stage === 'published' ? infoOf(e) : null
-          const nm = (l: string[]) => l.map((id) => ctx.channels.find((c) => c.id === id)?.name).filter(Boolean).join('、')
-          const partial = inf && (tab === 'posted' ? (inf.unsent.length || inf.sched.length ? s('partial_posted', { names: nm([...inf.unsent, ...inf.sched]) }) : '') : tab === 'drafts' ? s('partial_drafts', { sent: nm(inf.sent), unsent: nm(inf.unsent) }) : s('partial_queue', { sent: nm(inf.sent) }))
-          const header = grouped && dayKey(ms) !== lastDay ? <p className="border-b border-border bg-muted/50 px-4 py-1.5 text-[11px] font-semibold text-muted-foreground">{dayLabel(ms)}</p> : null
-          if (grouped) lastDay = dayKey(ms)
-          return <Fragment key={e.key}>{header}<div role="button" tabIndex={0} onClick={() => open(e)} onKeyDown={(ev) => { if (ev.target === ev.currentTarget && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); open(e) } }}
-            className={cx('group relative block w-full cursor-pointer border-b border-border px-4 py-3 text-left transition-colors outline-none focus-visible:bg-muted/40', on ? 'bg-primary/5 shadow-[inset_3px_0_0_var(--color-primary)]' : 'bg-background hover:bg-muted/40')}>
-            <div className="flex items-start gap-2">
-              <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">{titleOf(e)}</span>
-              {article && <span className={cx('shrink-0 transition-opacity', !on && 'md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100')}><RowMore
-                onCopy={async () => { const r = await runLocal<{ article_id: string }>('convert.copy', { article_id: article.id }); reload(); setTab('drafts'); setParam('article', r.article_id); toast(s('copied')) }}
-                onDelete={async () => { await removeArticle(article, data.posts, data.publications); if (params.article === article.id) setParam('article', ''); reload() }} /></span>}
-            </div>
-            {!!accs.length && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              {accs.slice(0, 2).map((c) => { const Icon = CHANNEL_TYPES[c.type]?.icon; return <span key={c.id} className="inline-flex min-w-0 max-w-full items-center gap-1.5" title={c.name}>{Icon && <Icon size={14} />}<span className="truncate">{c.name}</span></span> })}
-              {accs.length > 2 && <span title={accs.slice(2).map((c) => c.name).join('、')}>+{accs.length - 2}</span>}
-            </div>}
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              {e.article?.unread && <span className="rounded-md bg-primary/10 px-1.5 text-[10px] leading-4 font-semibold text-primary-text">{tr('article.new_badge')}</span>}
-              {e.post && <span className="rounded-md bg-muted px-1.5 text-[10px] leading-4 font-medium">{s('from_platform')}</span>}
-              {!e.workspaces.length && onAssign && <button type="button" onClick={(ev) => { ev.stopPropagation(); onAssign(e) }} className="cursor-pointer rounded-md border border-amber-300 bg-amber-50 px-1.5 text-[10px] leading-4 font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{s('assign_where')}</button>}
-              {tab !== 'posted' && e.stage !== 'published' && <StageBadge stage={e.stage} />}
-              {partial && <span className="rounded-md bg-amber-100 px-1.5 text-[10px] leading-4 font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200">{partial}</span>}
-              <span>{grouped ? (tab === 'posted' ? s('published_clock', { time: clock(ms) }) : clock(ms)) : ago(e.updatedAt)}</span>
-              {m && <span className="tabular-nums">· {m.views.toLocaleString(numLocale())} {s('views')}</span>}
-            </div>
-          </div></Fragment>
-        })}
-      </div>
-      {tools && <div className="flex flex-wrap items-center gap-2 border-t border-border bg-background px-3 py-2">{tools}</div>}
-    </aside>
-
-    {/* 右：编辑 / 详情 */}
-    <section className={cx('min-w-0 flex-1 overflow-y-auto bg-background', !selected && !postEntry && 'max-md:hidden')}>
-      {(selected || postEntry) && <button type="button" onClick={() => { setParam('article', ''); setParam('post', '') }} className="flex cursor-pointer items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground md:hidden"><ArrowLeft className="size-3.5" />{s('back')}</button>}
-      {postEntry && <PlatformPostView key={postEntry.key} ctx={ctx} post={postEntry.post} data={data} reload={reload}
-        onDraft={(id) => { reload(); setTab('drafts'); setParam('post', ''); setParam('article', id) }} onAdopt={() => setParam('adopt', postEntry.post.id)} />}
-      {!selected && !postEntry && <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground">
-        <Send className="size-8 opacity-40" />
-        <p>{s('pick_hint')}</p>
-        <Button variant="outline" onClick={quickNew}><Pencil />{s('new_blank')}</Button>
-      </div>}
-      {selected && mode === 'edit' && <SocialEditor key={selected.id} fallback={quickIds} ctx={ctx} a={selected} posts={selectedPosts} pubs={data.publications.filter((p) => p.article_id === selected.id)}
-        onChanged={reload} onDeleted={() => { setParam('article', ''); reload() }} data={data} onFull={() => setFull(selected.id)} />}
-      {selected && mode === 'posted' && <PostedView key={selected.id} ctx={ctx} a={selected} posts={selectedPosts} data={data} order={targetsOf(selected)} focus={params.version} onChanged={reload}
-        onCopy={async () => { const r = await runLocal<{ article_id: string }>('convert.copy', { article_id: selected.id }); reload(); setTab('drafts'); setParam('article', r.article_id); toast(s('copied')) }}
-        menu={<RowMore items={[{ label: s('full_detail'), icon: <Layers className="size-4" />, onSelect: () => setFull(selected.id) }]} />} />}
-      {selected && mode === 'full' && <div className="px-6 py-5">
-        {full === selected.id && <button type="button" onClick={() => setFull('')} className="mb-3 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" />{s('back_new')}</button>}
-        {detail(selected)}</div>}
-    </section>
+  const dialogs = <>
     <NewDraftDialog open={creating} accounts={socialAccounts(ctx.channels)} picked={newPicked} setPicked={setNewPicked} busy={newBusy} onCancel={() => setCreating(false)} onCreate={() => void createWith(newPicked)} />
     <Dialog open={reuse} onClose={() => setReuse(false)} title={s('reuse_title')} width={520} footer={<Button variant="ghost" onClick={() => setReuse(false)}>{tr('common.cancel')}</Button>}>
       <div className="space-y-3">
@@ -309,6 +213,285 @@ export default function SocialWorkspace({ ctx, data, entries, params, setParam, 
         </div>
       </div>
     </Dialog>
+  </>
+  // 列表 / 网格（docs/social-workspace.md「网格视图」）：选哪种记在这台电脑上
+  const [view, setViewRaw] = useState<'list' | 'grid'>(() => { try { return localStorage.getItem('social_ws.view') === 'grid' ? 'grid' : 'list' } catch { return 'list' } })
+  const setView = (v: 'list' | 'grid') => { setViewRaw(v); try { localStorage.setItem('social_ws.view', v) } catch {} }
+  const grid = view === 'grid'
+  const close = () => { setParam('article', ''); setParam('post', '') }
+  const opened = !!(selected || postEntry)
+  // 网格里打开着一条：← → 切上一条 / 下一条，Esc 收起。弹窗开着、在输入框里打字时不管
+  const at = rows.findIndex((e) => (selected && e.article?.id === selected.id) || (postEntry && e.key === postEntry.key))
+  const step = (d: number) => { const e = rows[at + d]; if (e) open(e) }
+  useEffect(() => {
+    if (!grid || !opened) return
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || document.querySelector('dialog[open]')) return
+      const t = ev.target as HTMLElement | null
+      if (ev.key === 'Escape') { close(); return }
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(t.tagName))) return
+      if (ev.key === 'ArrowLeft') step(-1)
+      else if (ev.key === 'ArrowRight') step(1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // 每行 / 每张卡要显示的：账号、数据、时间、部分发出的提示、手动登记的平台
+  const infoRow = (e: ContentEntry) => {
+    const ids = [...new Set([...entryAccountIds(e, data, 'social', tab === 'posted'), ...(e.article && tab !== 'posted' ? guessTargets(e.article, data.posts, ctx.channels) : [])])]
+    const accs = ids.map((id) => ctx.channels.find((c) => c.id === id)).filter(Boolean) as Channel[]
+    const inf = e.stage === 'published' ? infoOf(e) : null
+    const nm = (l: string[]) => l.map((id) => ctx.channels.find((c) => c.id === id)?.name).filter(Boolean).join('、')
+    return {
+      accs, inf, article: e.article as Article | undefined,
+      m: tab === 'posted' ? entryMetrics(e, data) : null,
+      on: (!!e.article && e.article.id === params.article) || (!!e.post && !selected && e.post.id === params.post),
+      ms: times.get(e.key) || 0,
+      manual: manualPostsOf(e.article),
+      partial: inf && (tab === 'posted' ? (inf.unsent.length || inf.sched.length ? s('partial_posted', { names: nm([...inf.unsent, ...inf.sched]) }) : '') : tab === 'drafts' ? s('partial_drafts', { sent: nm(inf.sent), unsent: nm(inf.unsent) }) : s('partial_queue', { sent: nm(inf.sent) })),
+    }
+  }
+  const rowMore = (article: Article) => <RowMore
+    onCopy={async () => { const r = await runLocal<{ article_id: string }>('convert.copy', { article_id: article.id }); reload(); setTab('drafts'); setParam('article', r.article_id); toast(s('copied')) }}
+    onDelete={async () => { await removeArticle(article, data.posts, data.publications); if (params.article === article.id) setParam('article', ''); reload() }} />
+  const manualChips = (list: ManualPost[]) => list.map((mp) => { const { label, icon: Icon } = platformOf(mp)
+    return <span key={mp.id} title={tr('manual_pub.chip_title', { name: label })} className="inline-flex h-[18px] max-w-36 items-center gap-1 rounded border border-dashed border-border px-1.5 text-[10px] text-muted-foreground"><Icon size={11} /><span className="truncate">{label}</span></span> })
+  const badges = (e: ContentEntry, r: ReturnType<typeof infoRow>) => <>
+    {e.article?.unread && <span className="rounded-md bg-primary/10 px-1.5 text-[10px] leading-4 font-semibold text-primary-text">{tr('article.new_badge')}</span>}
+    {e.post && <span className="rounded-md bg-muted px-1.5 text-[10px] leading-4 font-medium">{s('from_platform')}</span>}
+    {!e.workspaces.length && onAssign && <button type="button" onClick={(ev) => { ev.stopPropagation(); onAssign(e) }} className="cursor-pointer rounded-md border border-amber-300 bg-amber-50 px-1.5 text-[10px] leading-4 font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{s('assign_where')}</button>}
+    {tab !== 'posted' && e.stage !== 'published' && <StageBadge stage={e.stage} />}
+    {r.partial && <span className="rounded-md bg-amber-100 px-1.5 text-[10px] leading-4 font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200">{r.partial}</span>}
+  </>
+  const timeText = (e: ContentEntry, r: ReturnType<typeof infoRow>) => grouped ? (tab === 'posted' ? s('published_clock', { time: clock(r.ms) }) : clock(r.ms)) : ago(e.updatedAt)
+  const keyOpen = (e: ContentEntry) => (ev: ReactKeyboardEvent) => { if (ev.target === ev.currentTarget && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); open(e) } }
+
+  const tabsEl = <div role="tablist" className="flex gap-0.5 rounded-lg border border-border bg-background p-0.5 text-xs">
+    {tabs.map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
+      className={cx('flex-1 cursor-pointer rounded-md px-2 py-1.5 whitespace-nowrap transition-colors', tab === t ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+      {s('tab_' + t)}<span className="ml-1 tabular-nums opacity-60">{inTab(t).length || ''}</span></button>)}
+  </div>
+  const searchEl = <label className="relative min-w-0 flex-1">
+    <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+    <input type="search" aria-label={s('search')} placeholder={s('search')} value={query} onChange={(e) => setQuery(e.target.value)} className={cx(inputCls, 'h-8 rounded-lg pl-8 text-xs')} />
+  </label>
+  const accountEl = accounts.length > 1 && <Select variant="inline" className="max-w-32" ariaLabel={s('account')} value={account} onChange={(v) => setParam('account', v)}
+    options={[{ value: '', label: s('all_accounts'), icon: <Users className="size-3.5" /> }, ...accounts.map((c) => { const Icon = CHANNEL_TYPES[c.type]?.icon; return { value: c.id, label: c.name, sub: CHANNEL_TYPES[c.type]?.label, icon: Icon ? <Icon size={14} /> : undefined } })]} />
+  const srcEl = tab === 'posted' && entries.some((e) => e.post) && <div role="radiogroup" aria-label={s('src')} className="flex gap-3 text-xs text-muted-foreground">
+    {(['', 'annulo', 'platform'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={src === k} onClick={() => setSrc(k)}
+      className={cx('cursor-pointer whitespace-nowrap hover:text-foreground', src === k && 'font-semibold text-foreground')}>{s('src_' + (k || 'all'))}</button>)}
+  </div>
+  const viewEl = <div role="radiogroup" aria-label={s('view')} className="flex shrink-0 gap-0.5 rounded-lg border border-border bg-background p-0.5">
+    {([['list', List], ['grid', LayoutGrid]] as const).map(([v, Icon]) => <button key={v} type="button" role="radio" aria-checked={view === v} title={s('view_' + v)} aria-label={s('view_' + v)} onClick={() => setView(v)}
+      className={cx('flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs transition-colors', view === v ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}><Icon className="size-3.5" /><span className={cx(!grid && 'sr-only')}>{s('view_' + v)}</span></button>)}
+  </div>
+  // 新建：左半直接用上次的账号新建，右半展开菜单。网格模式在顶栏右边，菜单往左展开
+  const newEl = <div className={cx('relative flex items-stretch bg-background', grid ? 'shrink-0 rounded-lg border border-border' : 'mt-3 border-y border-border')}>
+    <button type="button" onClick={quickNew} disabled={newBusy} title={quickIds.map((id) => ctx.channels.find((c) => c.id === id)?.name).filter(Boolean).join('、')} className={cx('flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm text-muted-foreground hover:text-foreground disabled:cursor-default disabled:opacity-60', grid ? 'px-3 py-1.5' : 'px-4 py-2.5')}>
+      {newBusy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}{s('new')}
+      <span className="min-w-0 truncate text-xs opacity-70">{quickIds.map((id) => CHANNEL_TYPES[ctx.channels.find((c) => c.id === id)?.type as keyof typeof CHANNEL_TYPES]?.label).filter(Boolean).join(' · ')}</span>
+    </button>
+    <button type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={s('new_menu')} onClick={() => setMenu((v) => !v)} className={cx('flex cursor-pointer items-center justify-center border-l border-border text-muted-foreground hover:text-foreground', grid ? 'w-8' : 'w-11')}><ChevronDown className={cx('size-4 transition-transform', menu && 'rotate-180')} /></button>
+    {menu && <>
+      <div className="fixed inset-0 z-20" onClick={() => setMenu(false)} />
+      <div role="menu" className={cx('absolute top-full z-30 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-xl border border-border bg-background p-1.5 shadow-lg', grid ? 'right-0' : 'left-3')}>
+        <p className="px-2.5 pt-1.5 pb-1 text-xs text-muted-foreground">{s('menu_new')}</p>
+        {!usable.length && <p className="px-2.5 py-2 text-xs text-muted-foreground">{s('acc_none')}</p>}
+        {usable.map((c) => { const Icon = CHANNEL_TYPES[c.type]?.icon; return <button key={c.id} type="button" role="menuitem" onClick={() => void createWith([c.id])} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-accent">
+          {Icon && <Icon size={18} />}<span className="min-w-0 flex-1 truncate">{c.name}</span><span className="shrink-0 text-xs text-muted-foreground">{CHANNEL_TYPES[c.type]?.label}</span></button> })}
+        {usable.length > 1 && <button type="button" role="menuitem" onClick={openMulti} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-accent"><Layers className="size-[18px] text-muted-foreground" />{s('menu_multi')}</button>}
+        <div role="separator" className="my-1.5 border-t border-border" />
+        <button type="button" role="menuitem" onClick={() => { setMenu(false); setReuseQ(''); setReuse(true) }} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-accent"><Repeat2 className="size-[18px] text-muted-foreground" />{s('menu_reuse')}</button>
+        <div role="separator" className="my-1.5 border-t border-border" />
+        <p className="px-2.5 pt-1 pb-1 text-xs text-muted-foreground">{s('menu_settings')}</p>
+        <button type="button" role="menuitem" onClick={() => { setMenu(false); ctx.go('channels') }} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-accent"><Plus className="size-[18px] text-muted-foreground" />{s('menu_manage')}</button>
+      </div>
+    </>}
+  </div>
+  const toolsEl = tools && <div className="flex flex-wrap items-center gap-2 border-t border-border bg-background px-3 py-2">{tools}</div>
+
+  // 右边 / 抽屉里显示的：草稿、排期、失败的是编辑器；已发布的是只读的 PostedView；长文、点了「完整详情」的仍是原来的文章页
+  const detailEl = <>
+    {postEntry && <PlatformPostView key={postEntry.key} ctx={ctx} post={postEntry.post} data={data} reload={reload}
+      onDraft={(id) => { reload(); setTab('drafts'); setParam('post', ''); setParam('article', id) }} onAdopt={() => setParam('adopt', postEntry.post.id)} />}
+    {selected && mode === 'edit' && <SocialEditor key={selected.id} fallback={quickIds} ctx={ctx} a={selected} posts={selectedPosts} pubs={data.publications.filter((p) => p.article_id === selected.id)}
+      onChanged={reload} onDeleted={() => { setParam('article', ''); reload() }} data={data} onFull={() => setFull(selected.id)} />}
+    {selected && mode === 'posted' && <PostedView key={selected.id} ctx={ctx} a={selected} posts={selectedPosts} data={data} order={targetsOf(selected)} focus={params.version} onChanged={reload}
+      onCopy={async () => { const r = await runLocal<{ article_id: string }>('convert.copy', { article_id: selected.id }); reload(); setTab('drafts'); setParam('article', r.article_id); toast(s('copied')) }}
+      menu={<RowMore items={[{ label: s('full_detail'), icon: <Layers className="size-4" />, onSelect: () => setFull(selected.id) }]} />} />}
+    {selected && mode === 'full' && <div className="px-6 py-5">
+      {full === selected.id && <button type="button" onClick={() => setFull('')} className="mb-3 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" />{s('back_new')}</button>}
+      {detail(selected)}</div>}
+  </>
+
+  // ---- 网格 ----
+  if (grid) {
+    let lastGridDay = ''
+    return <div className="relative -mx-4 -my-4 flex h-[calc(100vh-4.5rem)] min-h-[560px] flex-col md:-mx-6">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-4 py-3 md:px-5">
+        <div className="w-full sm:w-80">{tabsEl}</div>
+        <div className="flex min-w-60 flex-1 items-center gap-1.5 sm:max-w-96">{searchEl}{accountEl && <div className="shrink-0">{accountEl}</div>}</div>
+        {srcEl}
+        <div className="ml-auto flex items-center gap-2">{viewEl}{newEl}</div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-5">
+        {!rows.length && <p className="px-4 py-12 text-center text-xs text-muted-foreground">{s('empty_' + tab)}</p>}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+          {tab === 'drafts' && !!rows.length && <button type="button" onClick={quickNew} disabled={newBusy} className="flex aspect-[4/5] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] border-dashed border-border text-sm text-muted-foreground hover:bg-muted/40 hover:text-foreground disabled:opacity-60">
+            {newBusy ? <Loader2 className="size-5 animate-spin" /> : <Plus className="size-5" />}{s('new')}
+            <span className="text-xs opacity-70">{quickIds.map((id) => CHANNEL_TYPES[ctx.channels.find((c) => c.id === id)?.type as keyof typeof CHANNEL_TYPES]?.label).filter(Boolean).join(' · ')}</span>
+          </button>}
+          {rows.map((e) => {
+            const r = infoRow(e)
+            const header = grouped && dayKey(r.ms) !== lastGridDay ? <p className="col-span-full pt-2 text-[11px] font-semibold text-muted-foreground first:pt-0">{dayLabel(r.ms)}</p> : null
+            if (grouped) lastGridDay = dayKey(r.ms)
+            return <Fragment key={e.key}>{header}<GridCard e={e} on={r.on} onOpen={() => open(e)} onKeyDown={keyOpen(e)} title={titleOf(e)}
+              more={r.article && rowMore(r.article)}
+              meta={<>
+                {r.accs.slice(0, 3).map((c) => { const Icon = CHANNEL_TYPES[c.type]?.icon; return Icon ? <span key={c.id} title={c.name}><Icon size={14} /></span> : null })}
+                {r.accs.length > 3 && <span title={r.accs.slice(3).map((c) => c.name).join('、')}>+{r.accs.length - 3}</span>}
+                {manualChips(r.manual)}
+                {badges(e, r)}
+                <span className="ml-auto whitespace-nowrap tabular-nums">{r.m ? `${r.m.views.toLocaleString(numLocale())} ${s('views')}` : timeText(e, r)}</span>
+              </>} />
+            </Fragment>
+          })}
+        </div>
+      </div>
+      {toolsEl}
+      {/* 点开一张卡：编辑器从右边滑出来盖在网格上，点左边空白收起 */}
+      {opened && <>
+        <div className="absolute inset-0 z-30 bg-foreground/20 max-md:hidden" onClick={close} />
+        <section role="dialog" aria-modal="false" aria-label={selected ? titleOf(selectedEntry ?? { title: selected.title } as ContentEntry) : s('drawer')} className="absolute inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-background shadow-2xl md:w-[min(64%,1100px)] md:min-w-[640px]">
+          <div className="flex items-center gap-1 border-b border-border px-3 py-1.5">
+            <Button variant="ghost" size="icon-sm" onClick={close} aria-label={s('drawer_close')} title={s('drawer_close')}><X /></Button>
+            <Button variant="ghost" size="icon-sm" disabled={at <= 0} onClick={() => step(-1)} aria-label={s('drawer_prev')} title={s('drawer_prev')}><ChevronLeft /></Button>
+            <Button variant="ghost" size="icon-sm" disabled={at < 0 || at >= rows.length - 1} onClick={() => step(1)} aria-label={s('drawer_next')} title={s('drawer_next')}><ChevronRight /></Button>
+            {at >= 0 && <span className="text-xs text-muted-foreground tabular-nums">{at + 1} / {rows.length}</span>}
+            {selectedEntry && <div className="ml-auto"><SocialStage e={selectedEntry} data={data} reload={reload} /></div>}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">{detailEl}</div>
+        </section>
+      </>}
+      {dialogs}
+    </div>
+  }
+
+  return <div className="-mx-4 -my-4 flex h-[calc(100vh-4.5rem)] min-h-[560px] md:-mx-6">
+    {/* 左：列表 */}
+    <aside className={cx('flex w-80 shrink-0 flex-col border-r border-border bg-muted/20 max-md:w-full max-md:border-r-0', opened && 'max-md:hidden')}>
+      <div className="space-y-2 px-3 pt-3">
+        <div className="flex items-center gap-1.5"><div className="min-w-0 flex-1">{tabsEl}</div>{viewEl}</div>
+        <div className="flex items-center gap-1.5">{searchEl}{accountEl}</div>
+        {srcEl}
+      </div>
+      {newEl}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {!rows.length && <p className="px-4 py-8 text-center text-xs text-muted-foreground">{s('empty_' + tab)}</p>}
+        {rows.map((e) => {
+          const r = infoRow(e)
+          const header = grouped && dayKey(r.ms) !== lastDay ? <p className="border-b border-border bg-muted/50 px-4 py-1.5 text-[11px] font-semibold text-muted-foreground">{dayLabel(r.ms)}</p> : null
+          if (grouped) lastDay = dayKey(r.ms)
+          return <Fragment key={e.key}>{header}<div role="button" tabIndex={0} onClick={() => open(e)} onKeyDown={keyOpen(e)}
+            className={cx('group relative block w-full cursor-pointer border-b border-border px-4 py-3 text-left transition-colors outline-none focus-visible:bg-muted/40', r.on ? 'bg-primary/5 shadow-[inset_3px_0_0_var(--color-primary)]' : 'bg-background hover:bg-muted/40')}>
+            <div className="flex items-start gap-2">
+              <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug">{titleOf(e)}</span>
+              {r.article && <span className={cx('shrink-0 transition-opacity', !r.on && 'md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100')}>{rowMore(r.article)}</span>}
+            </div>
+            {!!(r.accs.length || r.manual.length) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {r.accs.slice(0, 2).map((c) => { const Icon = CHANNEL_TYPES[c.type]?.icon; return <span key={c.id} className="inline-flex min-w-0 max-w-full items-center gap-1.5" title={c.name}>{Icon && <Icon size={14} />}<span className="truncate">{c.name}</span></span> })}
+              {r.accs.length > 2 && <span title={r.accs.slice(2).map((c) => c.name).join('、')}>+{r.accs.length - 2}</span>}
+              {!!r.manual.length && <span className="inline-flex flex-wrap gap-1">{manualChips(r.manual)}</span>}
+            </div>}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              {badges(e, r)}
+              <span>{timeText(e, r)}</span>
+              {r.m && <span className="tabular-nums">· {r.m.views.toLocaleString(numLocale())} {s('views')}</span>}
+            </div>
+          </div></Fragment>
+        })}
+      </div>
+      {toolsEl}
+    </aside>
+
+    {/* 右：编辑 / 详情 */}
+    <section className={cx('min-w-0 flex-1 overflow-y-auto bg-background', !opened && 'max-md:hidden')}>
+      {opened && <div className={cx('flex items-center gap-2 px-4 pt-3', !selectedEntry && 'md:hidden')}>
+        <button type="button" onClick={close} className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground md:hidden"><ArrowLeft className="size-3.5" />{s('back')}</button>
+        {selectedEntry && <div className="ml-auto"><SocialStage e={selectedEntry} data={data} reload={reload} /></div>}
+      </div>}
+      {!opened && <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground">
+        <Send className="size-8 opacity-40" />
+        <p>{s('pick_hint')}</p>
+        <Button variant="outline" onClick={quickNew}><Pencil />{s('new_blank')}</Button>
+      </div>}
+      {detailEl}
+    </section>
+    {dialogs}
+  </div>
+}
+
+/**
+ * 改这条的状态（自动 / 草稿 / 已发布 / 已归档）：存成自媒体工作区的手动进度（content-workspace.setStage，workflow_stages.social），
+ * 选「已发布」先弹登记窗记下发到了哪些平台（可以一个不选，docs/manual-publish.md）。手动选的优先于按发布记录算的，选「自动」恢复。
+ */
+function SocialStage({ e, data, reload }: { e: ContentEntry; data: ContentData; reload: () => void }) {
+  const [busy, setBusy] = useState(false), [marking, setMarking] = useState(false)
+  const manual = manualEntryStage(e, 'social')
+  // 不算手动进度时按发布记录该是什么
+  const strip = (row: any) => { if (!row) return row; let st: any = {}; try { st = JSON.parse(row.workflow_stages || '{}') || {} } catch {}; delete st.social; return { ...row, workflow_stages: JSON.stringify(st) } }
+  const auto = entryStage({ article: strip(e.article), topic: strip(e.topic), plan: strip(e.plan) }, data, 'social')
+  const stage = (v: string) => tr('workspace.stage_' + v)
+  const fixed = ['draft', 'published', 'archived']
+  const value = manual || 'auto'
+  const setStage = async (v: string) => {
+    await runLocal('content-workspace.setStage', { key: e.key, workspace: 'social', stage: v === 'auto' ? '' : v })
+    // 今日待办「写好了没发」看 articles.manual_status：改回草稿、自动时一起清掉「已发布」
+    if (e.article && v !== 'published' && v !== 'archived' && e.article.manual_status === 'published') await dbPatch('articles', e.article.id, { manual_status: v === 'draft' ? 'draft' : '' })
+  }
+  const change = async (v: string) => {
+    if (busy || v === value) return
+    if (v === 'published' && e.article) { setMarking(true); return }
+    setBusy(true)
+    try { await setStage(v); reload(); toast(tr('content_status.saved')) } catch (err) { toast((err as Error).message, 'error') } finally { setBusy(false) }
+  }
+  return <div aria-busy={busy} className={cx('shrink-0', busy && 'pointer-events-none opacity-60')}>
+    <Select<string> variant="inline" align="right" className="min-w-28" value={value} onChange={(v) => void change(v)} title={s('status_title')} ariaLabel={s('status_change', { title: e.title || s('empty_draft') })} options={[
+      { value: 'auto', label: tr('content_status.auto_label', { status: stage(auto) }), sub: tr('content_status.auto_hint'), icon: <RefreshCw className="size-3.5" /> },
+      { value: 'draft', label: stage('draft'), sub: tr('content_status.draft_hint'), icon: <FilePenLine className="size-3.5" /> },
+      { value: 'published', label: stage('published'), sub: tr('manual_pub.status_hint'), icon: <CheckCircle2 className="size-3.5" /> },
+      { value: 'archived', label: stage('archived'), sub: s('status_archived_hint'), icon: <Archive className="size-3.5" /> },
+      // 以前在「状态与发布链接」里手动选过别的进度（待确认、受阻……）：照样显示出来
+      ...(manual && !fixed.includes(manual) ? [{ value: manual, label: stage(manual), icon: <Clock className="size-3.5" /> }] : []),
+    ]} />
+    {e.article && <ManualPublishDialog open={marking} article={e.article} markPublished onClose={() => setMarking(false)} onSaved={async () => { await setStage('published'); reload() }} />}
+  </div>
+}
+
+/** 网格里的一张卡：封面是第一张图或视频（有封面用封面），没有图、视频的显示正文开头 */
+function GridCard({ e, on, title, meta, more, onOpen, onKeyDown }: { e: ContentEntry; on: boolean; title: string; meta: ReactNode; more?: ReactNode; onOpen: () => void; onKeyDown: (ev: ReactKeyboardEvent) => void }) {
+  const row = e.article || e.post
+  const items = row ? itemsOf(row) : []
+  const first = items[0]
+  const images = items.filter((x) => x.kind === 'image').length
+  const text = String(row?.body || e.topic?.angle || '').replace(/<[^>]+>/g, ' ').trim()
+  return <div role="button" tabIndex={0} onClick={onOpen} onKeyDown={onKeyDown}
+    className={cx('group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-background text-left transition-shadow outline-none hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring', on ? 'border-primary ring-1 ring-primary' : 'border-border', e.article?.unread && 'bg-primary/5')}>
+    <div className="relative aspect-[4/5] overflow-hidden bg-muted/50">
+      {first?.kind === 'image' && <img src={fileSrc(first.url)} alt="" loading="lazy" draggable={false} className="size-full object-cover" />}
+      {first?.kind === 'video' && (first.cover
+        ? <img src={fileSrc(first.cover)} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
+        : <video src={videoSrc(first.url) + '#t=0.1'} preload="metadata" muted playsInline className="size-full bg-black object-cover" />)}
+      {!first && <p className="line-clamp-[10] p-3.5 text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground">{text || title}</p>}
+      {first?.kind === 'video' && <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded bg-black/60 px-1.5 text-[10px] leading-4 text-white"><Film className="size-3" />{s('type_video')}</span>}
+      {images > 1 && <span className="absolute top-2 left-2 rounded bg-black/55 px-1.5 text-[10px] leading-4 font-semibold text-white">{s('media_n', { n: images })}</span>}
+      {more && <span onClick={(ev) => ev.stopPropagation()} className={cx('absolute top-1.5 right-1.5 rounded-md bg-background/90 transition-opacity', !on && 'md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100')}>{more}</span>}
+    </div>
+    <div className="space-y-1.5 px-3 pt-2.5 pb-3">
+      <p className="line-clamp-2 min-h-[2.5rem] text-[13px] leading-snug">{e.article?.unread && <span className="mr-1 inline-flex h-4 items-center rounded bg-primary px-1 align-[1px] text-[10px] font-semibold text-primary-foreground">{tr('article.new_badge')}</span>}{title}</p>
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">{meta}</div>
+    </div>
   </div>
 }
 
@@ -375,7 +558,8 @@ function SocialEditor({ ctx, a, posts, pubs, data, fallback, onChanged, onDelete
   const sentPosts = posts.filter((p) => p.status === 'published')
   const sentIds = new Set(sentPosts.map((p) => String(p.channel_id)))
   const sentPostOf = (id: string) => sentPosts.filter((p) => p.channel_id === id).sort((x, y) => String(y.published_at || '').localeCompare(String(x.published_at || '')))[0]
-  const mark = (id: string) => (sentIds.has(id) ? 'sent' : posts.some((p) => p.channel_id === id && p.status === 'scheduled') ? 'sched' : posts.some((p) => p.channel_id === id && p.status === 'failed') ? 'failed' : '')
+  const [manualOpen, setManualOpen] = useState(false)
+  const mark = (id: string) => (sentIds.has(id) || manualCovers(a, ctx.channels.find((c) => c.id === id)) ? 'sent' : posts.some((p) => p.channel_id === id && p.status === 'scheduled') ? 'sched' : posts.some((p) => p.channel_id === id && p.status === 'failed') ? 'failed' : '')
   // 有视频就是视频，否则是图文：一条内容只能是其中一种（文章表的 type）
   const type = draft.video ? 'video' : 'post'
   const set = <K extends keyof ArticleDraft>(k: K, v: ArticleDraft[K]) => setDraft((d) => ({ ...d, [k]: v }))
@@ -604,6 +788,8 @@ function SocialEditor({ ctx, a, posts, pubs, data, fallback, onChanged, onDelete
         <span className="ml-2 text-xs text-muted-foreground" aria-live="polite">{state === 'saving' ? s('saving') : state === 'error' ? s('save_failed') : s('saved')}</span>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="outline" size="sm" disabled={empty || revising} onClick={() => setAsking(true)}>{revising ? <Loader2 className="animate-spin" /> : <Sparkles />}{s('ai_edit')}</Button>
+          {/* 小红书、抖音、视频号这些没法自动发：自己发完在这里登记（ManualPublish.tsx） */}
+          <Button variant="outline" size="sm" feedback={false} disabled={!!upload} onClick={async () => { await flush(); setManualOpen(true) }} title={s('manual_done_hint')}><ClipboardCheck /><span className="max-2xl:hidden">{s('manual_done')}</span></Button>
           <Button size="sm" disabled={empty || !!upload} onClick={publish}><Send />{s('publish')}</Button>
           <Button variant={side ? 'outline' : 'ghost'} size="sm" className="relative max-xl:hidden" aria-pressed={side} title={s('side_toggle')} aria-label={s('side_toggle')} onClick={toggleSide}>
             <PanelRight />{!empty && checkRows.some((r) => !r.ok) && <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-amber-500" />}</Button>
@@ -647,6 +833,7 @@ function SocialEditor({ ctx, a, posts, pubs, data, fallback, onChanged, onDelete
         </div>
         <input ref={fileRef} type="file" multiple accept="image/*,video/*" className="hidden" onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
         <p className="mt-4 text-xs text-muted-foreground">{s('paste_hint')}</p>
+        <div className="mt-6 max-w-xl"><ManualRecords article={a} onChanged={onChanged} onAdd={() => setManualOpen(true)} /></div>
       </div>
       <div className="flex flex-wrap items-center gap-4 border-t border-border px-6 py-2.5 text-xs text-muted-foreground">
         <button type="button" className="inline-flex cursor-pointer items-center gap-1.5 hover:text-foreground" onClick={() => fileRef.current?.click()}><ImagePlus className="size-4" />{s('tool_media')}</button>
@@ -700,6 +887,7 @@ function SocialEditor({ ctx, a, posts, pubs, data, fallback, onChanged, onDelete
       <p className="text-sm leading-relaxed">{confirm?.text}</p>
     </Dialog>
     {zoom && <Lightbox src={fileSrc(zoom)} onClose={() => setZoom('')} />}
+    <ManualPublishDialog open={manualOpen} article={a} onClose={() => setManualOpen(false)} onSaved={onChanged} />
     <PublishDialog open={publishing} ctx={ctx} article={draftPost} posts={posts} pubs={pubs} scope="social" onClose={() => { setPublishing(false); onChanged() }} onRewrite={() => { setPublishing(false); setAsking(true) }} />
     <Dialog open={asking} onClose={() => setAsking(false)} title={s('ai_edit')} width={520} footer={<>
       <Button variant="ghost" onClick={() => setAsking(false)}>{tr('common.cancel')}</Button>

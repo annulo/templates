@@ -1768,6 +1768,19 @@
     "partial_queue": "{sent} 已发",
     "mark_sent": "已发布",
     "mark_sched": "排期中",
-    "mark_failed": "发布失败"
+    "mark_failed": "发布失败",
+    "view": "显示方式",
+    "view_list": "列表",
+    "view_grid": "网格",
+    "drawer": "内容详情",
+    "drawer_close": "收起（Esc）",
+    "drawer_prev": "上一条（←）",
+    "drawer_next": "下一条（→）",
+    "status_title": "修改状态",
+    "status_change": "修改「{title}」的状态",
+    "status_archived_hint": "收进「已归档」，不再出现在草稿里，随时能改回",
+    "media_n": "{n} 张",
+    "manual_done": "我自己发了",
+    "manual_done_hint": "在小红书、抖音、视频号等平台自己发了：登记发到了哪、链接和日期"
   }
 }

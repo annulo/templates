@@ -76,6 +76,10 @@
         "type": "boolean",
         "description": "新文章：AI 写好、改写好（content.save）时为 true，用户在页面上打开这篇就清掉。左侧「内容中心」的数字数它"
       },
+      "manual_posts": {
+        "type": "string",
+        "description": "用户手动登记的发布（小红书、抖音、视频号、公众号这些没法自动发、自己发的），JSON 数组 [{ id, platform, name?, url?, published_at }]：platform 是 xiaohongshu / douyin / wechat_channels / wechat_mp / bilibili / zhihu / weibo / kuaishou / x / instagram / threads / youtube / tiktok / facebook / linkedin / other（other 时 name 是平台名）。只记发到了哪、链接、时间，不采集数据；有一条就算在自媒体发出去了。页面 components/ManualPublish.tsx 写"
+      },
       "manual_status": {
         "type": "string",
         "description": "用户手动标记的内容状态：draft / published；空值跟随文章与真实发布记录，只用于内容管理，不更改发布记录"
