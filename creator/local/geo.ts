@@ -4,9 +4,10 @@ import { siteBase as base, siteDigest } from './_site'
 import { status } from './_creght'
 import { L } from './_i18n'
 import { ask as aichatAsk, sites as aichatSites } from './aichat'
+import { backfillCorrections, engineKey, newestResult, nowISO } from './_geo_fix'
 
 // 要电脑的（浏览器、本机授权、密钥、外部接口）：手机上点了转给电脑上开着的 Shuttle 跑（设置 → 远程访问）
-export const remote = ['check', 'brandQuestions', 'autoEngine']
+export const remote = ['scheduled', 'check', 'brandQuestions', 'autoEngine']
 
 // AI 搜索检测（本机函数，Shuttle 在用户电脑上直接跑，不经过助手）。拿问题逐条问 ChatGPT（联网搜索），按问题类型看三件事：
 //
@@ -26,6 +27,13 @@ export const remote = ['check', 'brandQuestions', 'autoEngine']
 //                                                 否则打开接口引擎，服务商挑第一个能用、能联网搜索的（creght 平台优先，再本机 agent）。返回 { ready, engine, provider, reason }
 //   geo.askContext({ result_id })                 用户就一条回答问助手（为什么没引用、怎么优化、说错了…）要的上下文（任务 tasks/geo-ask.md）；老名字 factsContext
 //   geo.saveFix({ result_id, note })              存助手的分析或修正建议（geo_results.fix_note，页面上显示在这条回答下面）
+//   AI 说错的纠正（表 geo_corrections，一个问题在一个 AI 上一条）：
+//   geo.corrections({ channel_id?, status? })     列表，带官网改了以后这个 AI 的新回答（recheck）、awaiting = 有新回答等用户判断
+//   geo.report({ result_id, report })             标出说错（同时写 geo_results.user_report）；同一问题同一 AI 有没结束的就更新它
+//   geo.siteFixed({ id, note? })                  官网已改（用户登记或助手改完站后登记）→ 等下一轮检测
+//   geo.judge({ id, verdict, result_id? })        用户看了新回答判断：corrected 已改口 / still_wrong 还是错
+//   geo.share({ id, visible })                    运营确认给客户看（客户后台只同步确认过的）
+//   geo.setCorrectionStatus({ id, status })       dismissed 不处理 / open 再打开
 //   geo.questionsContext({ channel_id })          生成推荐类问题要的上下文（任务 tasks/geo-questions.md）
 //   geo.saveQuestions({ channel_id, questions })  把助手想好的问题去重写进问题库（status=active、source=agent）
 //
@@ -579,6 +587,11 @@ export async function askContext(input: { result_id: string }, ctx: any) {
     urls: parse(r.urls),
     searches: parse(r.searches),
     report: r.user_report || '',
+    // 这个问题在这个 AI 上没结束的纠正（有的话）：改完官网后用 geo.siteFixed 登记
+    correction: (() => {
+      const c = (ctx.db.query('geo_corrections', { where: { question_id: r.question_id || '', engine: engineKey(r) }, limit: 50 }).list as any[]).find((x) => !['corrected', 'dismissed'].includes(x.status))
+      return c ? { id: c.id, status: c.status, report: c.report || '', site_fix_note: c.site_fix_note || '' } : null
+    })(),
     others,
     facts: factSheet(ctx, domains),
   }
@@ -594,6 +607,99 @@ export function saveFix(input: { result_id: string; note: string }, ctx: any) {
   const note = String(input?.note ?? '').trim()
   if (!note) throw new Error(L(ctx, '要存的内容是空的', 'The note is empty'))
   ctx.db.update('geo_results', r.id, { fix_note: note.slice(0, 8000), fixed_at: new Date().toISOString() })
+  return { ok: true }
+}
+
+// ---- AI 说错的纠正（geo_corrections）：标出 → 改官网 → 下一轮检测后用户判断改口没有 → 确认后给客户看 ----
+//
+// 系统只摆事实、不判断对错（docs/ai-search.md「原则」）：改口没有由用户对照新旧回答自己判断，这里只找出「官网改了以后的新回答」。
+// 一个问题在一个 AI 上只有一条没结束的纠正；老数据只在 geo_results.user_report 里的，第一次读时补成纠正。
+
+const CORRECTION_STATUS = ['open', 'site_fixed', 'still_wrong', 'corrected', 'dismissed']
+
+function correction(ctx: any, id: string) {
+  const c = ctx.db.get('geo_corrections', id)
+  if (!c) throw new Error(L(ctx, '没有这条纠正：', 'No such correction: ') + id)
+  return c
+}
+
+/**
+ * 纠正列表（页面、增长计划、客户后台同步用）。每条带：
+ *   recheck：官网改了以后这个 AI 的新回答（有就该让用户判断改口没有）；awaiting = 有新回答、还没判断
+ */
+export function corrections(input: { channel_id?: string; status?: string }, ctx: any) {
+  backfillCorrections(ctx, input?.channel_id)
+  const where: any = {}
+  if (input?.channel_id) where.channel_id = input.channel_id
+  if (input?.status) where.status = input.status
+  const list = (ctx.db.query('geo_corrections', { where, limit: 1000 }).list as any[]).sort((a, b) => String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')))
+  return {
+    items: list.map((c) => {
+      const recheck = c.status === 'site_fixed' && c.site_fixed_at ? newestResult(ctx, c.question_id, c.engine, c.site_fixed_at) : c.recheck_result_id ? ctx.db.get('geo_results', c.recheck_result_id) : null
+      return {
+        ...c,
+        recheck: recheck ? { id: recheck.id, created_at: recheck.created_at, answer: String(recheck.answer || recheck.answer_excerpt || '').slice(0, 4000), cited: !!recheck.cited } : null,
+        awaiting: c.status === 'site_fixed' && !!recheck,
+      }
+    }),
+  }
+}
+
+/**
+ * 用户标出说错（页面「这里说错了」、助手在对话里帮用户记）：这个问题在这个 AI 上有没结束的纠正就更新它，没有就新建。
+ * 同时写 geo_results.user_report（矩阵格子、老数据靠它显示「说错」）
+ */
+export function report(input: { result_id: string; report: string; chat_id?: string }, ctx: any) {
+  const r = ctx.db.get('geo_results', input?.result_id)
+  if (!r) throw new Error(L(ctx, '没有这条检测结果：', 'No such result: ') + input?.result_id)
+  if (!r.question_id) throw new Error(L(ctx, '这条回答没有对应的问题，标不了', 'This answer has no question to attach a correction to'))
+  const text = String(input?.report ?? '').trim()
+  if (!text) throw new Error(L(ctx, '写一下哪里说错了、实际是什么', 'Say what is wrong and what is right'))
+  const at = nowISO()
+  ctx.db.update('geo_results', r.id, { user_report: text.slice(0, 4000), reported_at: at })
+  backfillCorrections(ctx, r.channel_id)
+  const open = (ctx.db.query('geo_corrections', { where: { question_id: r.question_id, engine: engineKey(r) }, limit: 50 }).list as any[]).find((c) => !['corrected', 'dismissed'].includes(c.status))
+  const chat = input?.chat_id || ctx.chat_id
+  const body = { result_id: r.id, report: text.slice(0, 4000), status: 'open', updated_at: at, ...(chat ? { chat_id: chat } : {}) }
+  if (open) {
+    // 改官网后又标了一次（下一轮还是错）：回到待处理，之前登记的改动留着
+    ctx.db.update('geo_corrections', open.id, body)
+    return { id: open.id }
+  }
+  return { id: ctx.db.insert('geo_corrections', { channel_id: r.channel_id, question_id: r.question_id, question: r.question, engine: engineKey(r), created_at: at, ...body }).id }
+}
+
+/** 官网已经改了（用户在页面上登记，或助手改完站、发布后登记）：之后这个 AI 的新回答拿来对比 */
+export function siteFixed(input: { id: string; note?: string }, ctx: any) {
+  const c = correction(ctx, input?.id)
+  const note = String(input?.note ?? '').trim()
+  ctx.db.update('geo_corrections', c.id, { status: 'site_fixed', site_fix_note: (note || c.site_fix_note || '').slice(0, 4000), site_fixed_at: nowISO(), recheck_result_id: '', resolved_at: '', updated_at: nowISO(), ...(ctx.chat_id ? { chat_id: ctx.chat_id } : {}) })
+  return { ok: true }
+}
+
+/** 用户看了官网改完后的新回答，判断改口没有（系统不替用户判断）。still_wrong 回到待处理那一组 */
+export function judge(input: { id: string; verdict: 'corrected' | 'still_wrong'; result_id?: string }, ctx: any) {
+  const c = correction(ctx, input?.id)
+  if (!['corrected', 'still_wrong'].includes(input?.verdict)) throw new Error(L(ctx, 'verdict 要是 corrected 或 still_wrong', 'verdict must be corrected or still_wrong'))
+  const recheck = input?.result_id ? ctx.db.get('geo_results', input.result_id) : newestResult(ctx, c.question_id, c.engine, c.site_fixed_at || '')
+  if (!recheck) throw new Error(L(ctx, '官网改了以后这个 AI 还没有新回答，等下一轮检测再判断', 'No new answer from this AI since the site was fixed; wait for the next check'))
+  ctx.db.update('geo_corrections', c.id, { status: input.verdict, recheck_result_id: recheck.id, resolved_at: nowISO(), updated_at: nowISO() })
+  return { ok: true }
+}
+
+/** 运营确认这条纠正（和它的进度）可以给客户看；客户后台只同步确认过的 */
+export function share(input: { id: string; visible: boolean }, ctx: any) {
+  const c = correction(ctx, input?.id)
+  const visible = !!input?.visible
+  ctx.db.update('geo_corrections', c.id, { client_visible: visible, client_confirmed_at: visible ? nowISO() : '', updated_at: nowISO() })
+  return { ok: true }
+}
+
+/** 改状态：不处理（标错了、AI 的说法其实也对）用 dismissed，再打开用 open */
+export function setCorrectionStatus(input: { id: string; status: string }, ctx: any) {
+  const c = correction(ctx, input?.id)
+  if (!CORRECTION_STATUS.includes(input?.status)) throw new Error(L(ctx, '状态不对：', 'Invalid status: ') + input?.status)
+  ctx.db.update('geo_corrections', c.id, { status: input.status, updated_at: nowISO() })
   return { ok: true }
 }
 
@@ -837,4 +943,10 @@ export function saveQuestions(input: { channel_id: string; questions: { question
   }
   if (!saved.length) throw new Error(L(ctx, '一个都没存：没有问题，或者都和已有的重复了', 'Nothing saved: no questions, or all duplicate existing ones'))
   return { saved, skipped }
+}
+
+// Plan-enabled projects use weekly.prepare; creator keeps this standalone schedule.
+export async function scheduled(input: any, ctx: any) {
+  try { if (require('./wee' + 'kly.ts')) return { skipped: 'Managed by weekly.prepare' } } catch {}
+  return check(input, ctx)
 }

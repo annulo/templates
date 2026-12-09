@@ -39,8 +39,8 @@ const REFRESH_TASK = 'refresh-page' // 流量下滑的页面：写刷新内容�
 // 页面级的数字用非品牌口径（nb_*：去掉品牌词和 site: 查询），顶部汇总是全站原始口径。
 // 「流量下滑」（内容衰减雷达，decay.scan 写进 content_decay）：以前带过点击、最近掉了的页面，刷新内容或改标题描述，后面的改页面、复查和上面一样。
 
-const pct = (x?: number) => `${((x ?? 0) * 100).toFixed(1)}%`
-const num = (x?: number) => (x ?? 0).toLocaleString(numLocale())
+const pct = (x?: number) => x == null ? '—' : `${(x * 100).toFixed(1)}%`
+const num = (x?: number) => x == null ? '—' : x.toLocaleString(numLocale())
 const pathOf = (u: string) => u.replace(/^https?:\/\/[^/]+/, '') || '/'
 export const DAY = 86400_000
 const dateOf = (time: number) => new Date(time).toISOString().slice(0, 10)
@@ -165,7 +165,7 @@ export default function Search({ ctx, params, setParam, headerActions, extraTabs
   if (!channel)
     return (
       <div className="space-y-6">
-        <PageHeader title={tr('search.title')} />
+        <PageHeader title={tr('nav.keywords')} />
         <Notice>{tr('search.no_site')}</Notice>
       </div>
     )
@@ -176,18 +176,15 @@ export default function Search({ ctx, params, setParam, headerActions, extraTabs
     <div className="space-y-6">
       {headerActions && <div className="flex flex-wrap justify-between gap-3">{headerActions(channel)}</div>}
       <PageHeader
-        title={tr('search.title')}
+        title={tr('nav.keywords')}
         desc={tr('search.desc')}
         actions={
           <Segmented
             value={tab}
             onChange={(v) => setParam('tab', v)}
             options={[
-              { value: 'pages', label: tr('search.tab_pages') },
               { value: 'keywords', label: tr('search.tab_keywords') },
               ...extraTabs.map((t) => ({ value: t.value, label: t.label })),
-              { value: 'decay', label: declining ? tr('search.tab_decay_n', { n: declining }) : tr('search.tab_decay') },
-              { value: 'review', label: waiting ? tr('search.tab_review_waiting', { n: waiting }) : tr('search.tab_review') },
             ]}
           />
         }
@@ -251,7 +248,7 @@ export function CustomRange({ start, end, max, onApply }: { start: string; end: 
 }
 
 /** 还没关联属性：读 Google 账号下的属性，自动匹配或手动选 */
-function LinkProperty({ channel, onLinked }: { channel: Channel; onLinked: () => void }) {
+export function LinkProperty({ channel, onLinked }: { channel: Channel; onLinked: () => void }) {
   const [props, setProps] = useState<{ siteUrl: string; permissionLevel: string; google?: string }[] | null>(null)
   const [pick, setPick] = useState('')
   const [busy, setBusy] = useState(false)
@@ -352,7 +349,7 @@ function LinkProperty({ channel, onLinked }: { channel: Channel; onLinked: () =>
 }
 
 function Delta({ cur, prev, invert, fmt = num }: { cur: number; prev: number; invert?: boolean; fmt?: (x: number) => string }) {
-  if (!prev) return <span className="text-xs text-muted-foreground">{tr('search.no_prev')}</span>
+  if (cur == null || !prev) return <span className="text-xs text-muted-foreground">{tr('search.no_prev')}</span>
   const d = (cur - prev) / prev
   const good = invert ? d < 0 : d > 0
   if (Math.abs(d) < 0.005) return <span className="text-xs text-muted-foreground">{tr('search.flat', { v: fmt(prev) })}</span>

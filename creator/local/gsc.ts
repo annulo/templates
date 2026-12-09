@@ -1,3 +1,5 @@
+import { aggregateMetrics, dimensionRows } from '../lib/search-metrics'
+import { syncDetails, historyStart, allRows } from './_search_store'
 import { publishSearch, flushReports, metric, deliveryOrigin } from './_delivery_reports'
 import { L } from './_i18n'
 import { profile, projectBrief } from './_ai'
@@ -35,7 +37,6 @@ type Topic = { id: string; status: string; search_query?: string }
 
 const WINDOW = 28
 const LAG = 3 // GSC 数据延迟 2~3 天
-const HISTORY = 180 // search_daily 每次拉最近多少天
 const RECENT = 7 // 最近几天的数据 GSC 还会变，已有的也更新
 const MAX_TOPICS = 10 // 每次同步最多新加几个搜索词选题
 
@@ -86,7 +87,7 @@ const agg = (r?: Row): Agg => ({ clicks: r?.clicks ?? 0, impressions: r?.impress
 const round = (n: number, d = 4) => Math.round(n * 10 ** d) / 10 ** d
 
 /** 页面日期筛选：包含起止日，和前一段等长的区间比较。只读，不覆盖自动同步的 28 天机会数据。 */
-export async function range(input: { channel_id: string; start: string; end: string }, ctx: any) {
+export async function range(input: { channel_id: string; start: string; end: string; page?: string; query?: string; country?: string; device?: string }, ctx: any) {
   const ch: Channel | null = ctx.db.get('channels', input?.channel_id)
   if (!ch || !GSC_TYPES.includes(ch.type)) throw new Error(L(ctx, '请选择一个独立站渠道', 'Choose a site channel'))
   const valid = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && ymd(Date.parse(v)) === v
@@ -98,21 +99,28 @@ export async function range(input: { channel_id: string; start: string; end: str
   const days = Math.round((Date.parse(end) - Date.parse(start)) / DAY) + 1
   if (days > 1000) throw new Error(L(ctx, '自定义时间最多 1000 天', 'Custom ranges can span at most 1,000 days'))
   const prev = { start: ymd(Date.parse(start) - days * DAY), end: ymd(Date.parse(start) - DAY) }
-  const [now, before, byDate] = await Promise.all([
-    query(ctx, property, { start, end, dimensions: ['page'], rowLimit: 1000 }),
-    query(ctx, property, { ...prev, dimensions: ['page'], rowLimit: 1000 }),
-    query(ctx, property, { start, end, dimensions: ['date'], rowLimit: 1000 }),
+  const filters = { page: input.page, query: input.query, country: input.country, device: input.device }
+  const base = await siteBase(ch, ctx)
+  const origin = await deliveryOrigin(ctx, ch).catch(() => '') || (base ? new URL(base).origin : '')
+  const pagePrefix = origin ? origin + '/' : undefined
+  const dimensions = ['query', 'page', 'country', 'device', 'date']
+  const read = (period: { start: string; end: string }, dims: string[]) => query(ctx, property, { ...period, ...filters, pagePrefix, dimensions: dims, rowLimit: 25000 })
+  const [total, previous, currentTables, previousTables] = await Promise.all([
+    read({ start, end }, []), read(prev, []),
+    Promise.all(dimensions.map(d => read({ start, end }, [d]))),
+    Promise.all(dimensions.map(d => read(prev, [d]))),
   ])
-  const totals = (rows: Row[]) => {
-    const clicks = rows.reduce((n, r) => n + r.clicks, 0)
-    const impressions = rows.reduce((n, r) => n + r.impressions, 0)
-    return { clicks, impressions, ctr: impressions ? clicks / impressions : 0, position: impressions ? rows.reduce((n, r) => n + r.position * r.impressions, 0) / impressions : 0 }
+  const tables = Object.fromEntries(dimensions.map((d, i) => [d, dimensionRows(currentTables[i], d)]))
+  const previous_tables = Object.fromEntries(dimensions.map((d, i) => [d, dimensionRows(previousTables[i], d)]))
+  for (const [collection, from, to] of [[tables, start, end], [previous_tables, prev.start, prev.end]] as const) {
+    const days = new Map(collection.date.map((r: any) => [r.date, r]))
+    collection.date = []
+    for (let time = Date.parse(from); time <= Date.parse(to); time += DAY) collection.date.push(days.get(ymd(time)) || { date: ymd(time), ...aggregateMetrics([]) })
   }
-  return {
-    start, end, prev_start: prev.start, prev_end: prev.end,
-    totals: totals(now), prev: totals(before),
-    pages: now.map((r) => ({ page: r.keys[0], clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position })),
-    daily: byDate.map((r) => ({ date: r.keys[0], clicks: r.clicks, impressions: r.impressions })),
+  return { start, end, prev_start: prev.start, prev_end: prev.end, totals: aggregateMetrics(total), prev: aggregateMetrics(previous),
+    pages: tables.page, daily: tables.date, tables, previous_tables,
+    changes: allRows(ctx, 'site_changes', { channel_id: ch.id }).filter(r => r.live_at?.slice(0,10) >= start && r.live_at?.slice(0,10) <= end),
+    truncated: [...currentTables, ...previousTables].some(rows => rows.length >= 25000),
   }
 }
 
@@ -131,12 +139,12 @@ async function syncChannel(ch: Channel, property: string, ctx: any) {
     query(ctx, property, { ...cur, pagePrefix, dimensions: ['page'], rowLimit: 1000 }),
     query(ctx, property, { ...prev, pagePrefix, dimensions: ['page'], rowLimit: 1000 }),
     query(ctx, property, { ...cur, pagePrefix, dimensions: ['query'], rowLimit: 1000 }),
-    query(ctx, property, { start: ymd(end - (HISTORY - 1) * DAY), end: ymd(end), dimensions: ['date'], pagePrefix, rowLimit: 1000 }),
+    query(ctx, property, { start: historyStart(ymd(end)), end: ymd(end), dimensions: ['date'], pagePrefix, rowLimit: 1000 }),
     query(ctx, property, { ...cur, pagePrefix, dimensions: [], rowLimit: 1 }),
   ])
   const prevBy = new Map(before.map((r) => [r.keys[0], r]))
   // 主要搜索词：一次按 page+query 拉，只留曝光前 50 的页面
-  const top50 = new Set([...now].sort((a, b) => b.impressions - a.impressions).slice(0, 50).map((r) => r.keys[0]))
+  const top50 = new Set(now.map((r) => r.keys[0]))
   const pq = top50.size ? await query(ctx, property, { ...cur, pagePrefix, dimensions: ['page', 'query'], rowLimit: 5000 }) : []
   const latest: Channel | null = ctx.db.get('channels', ch.id)
   if (!latest || latest.gsc_link_disabled || latest.gsc_property !== property) return { skipped: L(ctx, '网站关联已变更，本次同步未写入数据', 'The site link changed. This sync did not write data.') }
@@ -148,6 +156,7 @@ async function syncChannel(ch: Channel, property: string, ctx: any) {
   }
   const res = writePages(ch, now, prevBy, queries, cur, brands, ctx)
   const days = writeDaily(ch, byDate, ymd(end - (RECENT - 1) * DAY), ctx)
+  const details = await syncDetails(ctx, ch.id, property, cur.end, pagePrefix)
   const topics = writeQueryTopics(byQuery, brands, ctx)
   const delivery = await publishSearch(ctx, latest, {
     property, site_url: reportOrigin, period_start: cur.start, period_end: cur.end, summary: metric(totals[0] || {}),
@@ -156,7 +165,7 @@ async function syncChannel(ch: Channel, property: string, ctx: any) {
     queries: [...byQuery].sort((a, b) => b.impressions - a.impressions).slice(0, 100).map(r => ({ query: r.keys[0], ...metric(r) })),
     truncated: now.length >= 1000 || byQuery.length >= 1000,
   })
-  return { ...res, days, new_topics: topics, delivery }
+  return { ...res, days, details, new_topics: topics, delivery }
 }
 
 /** 把一次同步的结果写进 search_pages：有的更新、新的建、不再出现的删掉（改过标题正在复查的保留） */

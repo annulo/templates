@@ -1,6 +1,6 @@
 {
   "name": "搜索趋势",
-  "desc": "独立站在 Google 搜索里每天的点击和曝光（GSC），gsc.sync 写入最近 180 天，更早的保留",
+  "desc": "Google 每日汇总，按16个日历月滚动保留；独立于搜索词明细",
   "json_schema": {
     "type": "object",
     "properties": {

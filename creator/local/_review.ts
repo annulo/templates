@@ -2,6 +2,7 @@
 // 体检问题被标成已解决（audit.ts）、文章发布（content.ts）、改标题描述点了「已上线」、补内容推了预览（review.track）、落地页上线（landing.save）时调 trackChange，
 // 建一条 site_changes（等数据），相关的关键词挂上（_keyword_track.ts）；review.check 到期对比改动前后 14 天，写结论。
 
+import { attachGrowth } from './_growth_review'
 import { L } from './_i18n'
 import { linkKeywords } from './_keyword_track'
 
@@ -16,7 +17,7 @@ export function trackChange(
   c: { kind: ChangeKind; ref_id: string; channel_id: string; title: string; pages: string[]; live_at?: string },
 ) {
   const waiting = ctx.db.query('site_changes', { where: { ref_id: c.ref_id, status: 'waiting' }, limit: 5 }).list
-  if (waiting.length) return waiting[0]
+  if (waiting.length) { attachGrowth(ctx, waiting[0]); return waiting[0] }
   const live = c.live_at ? new Date(c.live_at) : new Date()
   if (isNaN(live.getTime())) throw new Error(L(ctx, '上线时间不对：', 'Invalid go-live time: ') + c.live_at)
   const now = new Date().toISOString()
@@ -38,5 +39,6 @@ export function trackChange(
   } catch (e: any) {
     ctx.log(L(ctx, '关键词没挂上这次改动：', 'Could not link keywords to this change: ') + (e?.message ?? e))
   }
+  attachGrowth(ctx, row)
   return row
 }

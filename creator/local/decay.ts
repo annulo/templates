@@ -6,7 +6,7 @@ import { brandTerms, DAY, isNoise, notConnected, query, ymd, type Row } from './
 export const cloud = ['list', 'markSeen', 'dismiss', 'context']
 
 // 要调 Google 接口的：手机上点了转给电脑上开着的 Annulo 跑
-export const remote = ['scan']
+export const remote = ['scheduled', 'scan']
 
 // 内容衰减雷达：以前从 Google 带来点击、最近明显下滑的页面（参考 TradeMax「内容衰减雷达」，docs/content-decay.md）。
 //
@@ -238,3 +238,11 @@ export function dismiss(input: { id: string; undo?: boolean }, ctx: any) {
   ctx.db.update('content_decay', input.id, { status: input.undo ? '' : 'dismissed', seen: true })
   return { ok: true }
 }
+
+// Plan-enabled projects use weekly.prepare; creator keeps this standalone schedule.
+export async function scheduled(input: any, ctx: any) {
+  try { if (require('./wee' + 'kly.ts')) return { skipped: 'Managed by weekly.prepare' } } catch {}
+  return scan(input, ctx)
+}
+
+declare const require: (path:string)=>any
