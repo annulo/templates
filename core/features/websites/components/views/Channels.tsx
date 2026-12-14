@@ -242,7 +242,7 @@ function NotEnabled({ ch, actions, onDone }: { ch: Channel; actions: ReactNode; 
   const platform = CHANNEL_TYPES[ch.type]?.label ?? ch.type
   const prompt = `这个项目里有${platform}账号「${ch.name}」（channel_id: ${ch.id}，渠道类型 ${ch.type}），但项目还没接入${platform}这个平台，发布和采集都用不了。请把${platform}接入这个项目：
 1. 先读 plugins/social/PLUGIN.md：照已有平台在社媒插件里加这个平台（plugins/social/local/<平台>.ts 和 _platforms.ts），lib/edition.ts 的 CHANNELS 里也加上 ${ch.type}；
-2. 补上这个平台的写作任务、写法和定时采集（照插件里已有平台的做法）；
+2. 补上这个平台的写作任务、写法和手动采集（照插件里已有平台的做法）；
 3. 用 annulo run social/social.login 登录这个账号、social/social.collect 采集一次，确认能用；
 4. annulo push 推送，告诉我接好了没有、还差什么。`
   return (
