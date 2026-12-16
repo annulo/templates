@@ -51,9 +51,10 @@ export const lengthOn = (a: any, platform: string) => contentLength({ ...a, ...a
  * 写好了还没发的文章（总览「待发布」、左侧内容中心的数字、今天要做的）：有内容，又没有一个账号发出去或排上期的。
  * 最近改的在前
  */
-export function unpublished<A extends { id: string; title?: string; body?: string; video?: string; images?: string; updated_at?: string; created_at?: string }>(articles: A[], posts: { article_id?: string; status: string }[]): A[] {
+export function unpublished<A extends { id: string; title?: string; body?: string; video?: string; images?: string; updated_at?: string; created_at?: string; manual_status?: string }>(articles: A[], posts: { article_id?: string; status: string }[]): A[] {
   const out = new Set(posts.filter((p) => p.article_id && ['published', 'publishing', 'scheduled'].includes(p.status)).map((p) => p.article_id))
+  // 用户手动标成已发布的（自己发到了别的平台）不算没发
   return articles
-    .filter((a) => !out.has(a.id) && (String(a.body ?? '').trim() || a.video || parseList(a.images).length))
+    .filter((a) => !out.has(a.id) && a.manual_status !== 'published' && (String(a.body ?? '').trim() || a.video || parseList(a.images).length))
     .sort((x, y) => String(y.updated_at || y.created_at || '').localeCompare(String(x.updated_at || x.created_at || '')))
 }

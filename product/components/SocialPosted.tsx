@@ -2,6 +2,7 @@ import PlatformLink from './PlatformLink'
 import { useState } from 'react'
 import { AlertTriangle, ArrowUpRight, Check, Clock, Copy, Loader2, RefreshCw, Send } from 'lucide-react'
 import RunButton from './RunButton'
+import { ManualRecords } from './ManualPublish'
 import SchedulePopover from './SchedulePopover'
 import { ChannelAvatar } from './ArticlePublish'
 import { Badge, Button, cx, fmtTime, toast } from './ui'
@@ -178,6 +179,8 @@ export function PostedView({ ctx, a, posts, data, order, focus, onChanged, onCop
         </div> })}
       {!!failed.length && <Button size="sm" variant="outline" className="w-full" onClick={() => { enqueuePosts(a, failed, ctx.channels); onChanged() }}><RefreshCw />{s('st_retry')}</Button>}
       {first && <p className="text-xs text-muted-foreground">{s('first_published', { when: fmtTime(first) })}</p>}
+      {/* 自己在小红书、抖音这些平台发的、手动登记的 */}
+      <ManualRecords article={a} onChanged={onChanged} compact />
     </aside>
   </div>
 }

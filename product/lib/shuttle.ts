@@ -383,6 +383,8 @@ export type Article = {
   source_doc?: string
   /** 用户手动标记的内容状态；空值跟随真实发布记录。 */
   manual_status?: 'draft' | 'published' | ''
+  /** 手动登记的发布（JSON 数组，lib/manualPosts.ts 的 ManualPost） */
+  manual_posts?: string
   status: ArticleStatus
   evidence_id?: string
   evidence_snapshot?: string

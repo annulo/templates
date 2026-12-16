@@ -31,6 +31,15 @@ export const platformWorkspace = (platform?: string): ContentWorkspace | undefin
   ['website', 'creght_site', 'wordpress'].includes(platform || '') ? 'website'
     : ['social', 'xiaohongshu', 'douyin', 'x', 'linkedin', 'facebook', 'instagram', 'youtube', 'bilibili', 'zhihu', 'wechat_mp'].includes(platform || '') ? 'social' : undefined
 
+/** 手动登记的发布（articles.manual_posts）：本机函数也要读，所以不 import 页面的 lib/manualPosts.ts，这里自己解析 */
+export function manualPostsOf(record: any): { id: string; platform: string; name?: string; url?: string; published_at: string }[] {
+  if (!record?.manual_posts) return []
+  try {
+    const v = JSON.parse(record.manual_posts)
+    return Array.isArray(v) ? v.filter(x => x && typeof x.platform === 'string') : []
+  } catch { return [] }
+}
+
 /** Only absolute HTTP(S) URLs may become clickable publication links. */
 export function publishedUrl(value: unknown): string {
   if (typeof value !== 'string' || value.length > 4000 || !/^https?:\/\//i.test(value.trim())) return ''
@@ -126,6 +135,7 @@ export function recordWorkspaces(record: any, data: ContentData, visited = new S
   // Actual publications remain visible in both workspaces when one original was reused.
   for (const p of data.publications) if (p.article_id === record.id) result.add('website')
   for (const p of data.posts) if (p.article_id === record.id) result.add('social')
+  if (manualPostsOf(record).length) result.add('social')
   const related = [
     data.topics.find(t => t.id === record.topic_id),
     data.plans.find(p => p.id === record.marketing_plan_id),
@@ -151,6 +161,8 @@ export function entryStage(entry: Pick<ContentEntry, 'article' | 'topic' | 'plan
   const posts = article ? data.posts.filter(p => p.article_id === article.id && workspace !== 'website') : []
   const receipt = plan?.receipt && parse(plan.receipt)
   if (pubs.some(p => p.status === 'published') || posts.some(p => p.status === 'published') || entryPublicationUrls(entry, data, workspace).length) return 'published'
+  // 自己发到小红书、抖音这些平台后手动登记的（articles.manual_posts，components/ManualPublish.tsx）：算自媒体发出去了
+  if (workspace !== 'website' && manualPostsOf(article).length) return 'published'
   if (pubs.some(p => p.scheduled_at) || posts.some(p => p.status === 'scheduled')) return 'scheduled'
   if (plan?.stage === 'blocked' || pubs.some(p => p.status === 'failed') || posts.some(p => p.status === 'failed')) return 'blocked'
   if (plan?.stage === 'reported_published' || (plan?.stage === 'published' && !receipt?.url)) return 'verify'
