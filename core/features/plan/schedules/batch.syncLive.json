@@ -1,0 +1,5 @@
+{
+  "fn": "batch.syncLive",
+  "every": "10m",
+  "name": "核对增长计划待发布页面 / Check pending growth previews"
+}

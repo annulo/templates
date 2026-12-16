@@ -1,10 +1,10 @@
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Sparkles } from 'lucide-react'
 import { TaskButton, TaskLaunchButton, TaskRequirements, useTask } from '../Task'
 import RunButton from '../RunButton'
 import Select from '../Select'
 import { Button, Dialog, Notice, PageHeader, Panel, Skeleton } from '../ui'
-import { dbList, openChat, openShuttleSettings, runLocal, listSchedules, toggleSchedule, type Schedule } from '../../lib/shuttle'
+import { dbList, getTask, openChat, openShuttleSettings, runLocal, listSchedules, toggleSchedule, type Schedule } from '../../lib/shuttle'
 import { tr } from '../../lib/i18n'
 import type { Ctx } from './types'
 import { AllDone, Candidates, GoalCard, NeedCard, Results, Section, Timeline, TodoList, lineOf } from '../WeekBoard'
@@ -25,13 +25,63 @@ export default function PlanView({ctx,params={},setParam,tabs=[]}:{ctx:Ctx;param
     dbList('search_daily').then((rows:any[])=>{const by=new Map<string,number>();for(const r of rows)by.set(r.date,(by.get(r.date)||0)+(Number(r.clicks)||0));const days=[...by.keys()].sort();if(days.length<35)return setSeries([]);const pts:number[]=[];for(let end=days.length-1;end>=27&&pts.length<12;end-=7){let s=0;for(let i=end-27;i<=end;i++)s+=by.get(days[i])||0;pts.unshift(s)}setSeries(pts)}).catch(()=>setSeries([]))
   },[])
   useEffect(load,[ctx.rev,load])
-  const task=useTask('batch-improve')
+  const task=useTask('batch-improve',load)
+  const landingTask=useTask('landing-page',load)
+  const weeklyTask=useTask('weekly-draft',load)
+  const checking=useRef(false)
+  const [busy,setBusy]=useState(''),[report,setReport]=useState('')
+  const sync=useCallback(async(id?:string)=>{
+    if(checking.current)return
+    checking.current=true
+    setBusy(id||'*')
+    if(id)setReport('')
+    try{
+      const r=await runLocal<any>('batch.syncLive',id?{id}:{})
+      if(id)setReport([t('verified',{n:r.verified}),r.pending&&t('pending_check',{n:r.pending}),r.missing&&t('no_evidence',{n:r.missing}),r.failed&&t('check_failed',{n:r.failed})].filter(Boolean).join(' · '))
+      load()
+    }catch(e:any){setError(e.message)}
+    finally{checking.current=false;setBusy('')}
+  },[load])
+  const pendingPreviews=data?.board?.batches?.filter((x:any)=>x.status==='preview').map((x:any)=>x.id).join(',')
+  useEffect(()=>{
+    if(!pendingPreviews)return
+    const check=()=>{if(!document.hidden)void sync()}
+    check()
+    window.addEventListener('focus',check)
+    document.addEventListener('visibilitychange',check)
+    const timer=window.setInterval(()=>{if(!document.hidden)load()},60000)
+    return ()=>{window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check);window.clearInterval(timer)}
+  },[pendingPreviews,sync,load])
+  const launching=useRef(false)
+  const [launchKey,setLaunchKey]=useState('')
+  const startBatch=async(ids:string[],key:string)=>{
+    if(launching.current)return
+    launching.current=true
+    setLaunchKey(key)
+    try{
+      const latest=await getTask('batch-improve')
+      task.setTask(latest)
+      const available=ids.filter(id=>!latest.running.some(r=>r.input?.ids?.includes(id)))
+      if(!available.length)return
+      const chat=await task.run({ids:available})
+      if(chat)openChat(chat)
+    }catch(e:any){setError(e.message)}
+    finally{launching.current=false;setLaunchKey('')}
+  }
+  const launch=(ids:string[],key:string,label:string)=><Button feedback={false} size="sm" variant={key==='all'?'default':'outline'} disabled={!task.shuttle||!!launchKey} onClick={()=>startBatch(ids,key)}>{launchKey===key?tr('task.running'):label}</Button>
+  const runFor=(i:any)=>task.task?.running.find(r=>r.input?.ids?.includes(i.id)||r.chat_id===i.chat_id)||
+    landingTask.task?.running.find(r=>r.input?.growth_item_id===i.id||(i.landing_id&&r.input?.id===i.landing_id))||
+    weeklyTask.task?.running.find(r=>r.chat_id===i.chat_id)
+  const failureFor=(i:any)=>[task.task?.last,landingTask.task?.last,weeklyTask.task?.last].find(r=>r&&!r.ok&&(r.input?.ids?.includes(i.id)||r.input?.growth_item_id===i.id||r.chat_id===i.chat_id))
+
   const p=data?.plan,b=data?.board,metric=data?.progress?.find((m:any)=>m.metric==='clicks_28d')||data?.progress?.[0]
   const action=async(fn:string,input:any)=>{try{await runLocal(fn,input);load()}catch(e:any){setError(e.message)}}
   const draft=(label:string)=><TaskLaunchButton task="draft-plan" onFinished={load} title={tr('plan.draft_title')} desc={t('goal_only')} reqTitle={tr('plan.req_title')} reqHint={tr('plan.req_hint')} startLabel={tr('plan.draft_start')} icon={Sparkles}>{label}</TaskLaunchButton>
   const startContent=async(item:any,format:string)=>{try{const r:any=await runLocal('growth.toContent',{id:item.id,format});load();if(format==='article')ctx.go('website-content',{topic:r.id})}catch(e:any){setError(e.message)}}
   const openBatch=(x:any)=>{setBatch(x);setSelected(x.selected_ids||[])}
   const itemAction=(item:any)=>{
+    const run=runFor(item)||failureFor(item)
+    if(run)return <Button size="sm" variant="outline" onClick={()=>openChat(run.chat_id)}>{t('see_process')}</Button>
     if(item.kind==='new_content'&&item.recommendation==='article'&&item.topic_id)return <Button size="sm" variant="outline" onClick={()=>ctx.go('website-content',{topic:item.topic_id})}>{t('open_article')}</Button>
     if(item.kind==='new_content'&&item.recommendation==='landing'&&item.landing_id)return <TaskButton task="landing-page" input={{id:item.landing_id,growth_item_id:item.id}} match={r=>r.input?.id===item.landing_id} onFinished={load} variant="outline">{t('open_landing')}</TaskButton>
     const draftBatch=b.batches.find((r:any)=>r.id===item.batch_id&&r.status!=='live')
@@ -39,26 +89,33 @@ export default function PlanView({ctx,params={},setParam,tabs=[]}:{ctx:Ctx;param
     if(item.chat_id)return <Button size="sm" variant="ghost" onClick={()=>openChat(item.chat_id)}>{t('see_process')}</Button>
     // AI 说错品牌：纠正在 AI 搜索推荐页上做（改官网、等下一轮、判断改口），这里直接带过去并定位到这个问题
     if(item.kind==='brand')return <Button size="sm" variant="outline" onClick={()=>ctx.go('geo',{channel:item.channel_id,q:(item.question_ids||[])[0]||''})}>{t('open_corrections')}</Button>
-    if(item.kind==='legacy'&&item.action){const a=item.action;return a.kind==='go'?<Button size="sm" variant="outline" onClick={()=>ctx.go(a.view,a.params)}>{t('start')}</Button>:<TaskButton task={a.task} input={{...a.input,growth_item_id:item.id}} onFinished={load} variant="outline">{t('start')}</TaskButton>}
-    return <TaskButton task="batch-improve" input={{ids:b.items.filter((r:any)=>r.kind===item.kind&&['pending','doing'].includes(r.status)&&!r.batch_id).map((r:any)=>r.id)}} onFinished={load} variant="outline">{t('start')}</TaskButton>
+    if(item.kind==='legacy'&&item.action){const a=item.action;return a.kind==='go'?<Button size="sm" variant="outline" onClick={()=>ctx.go(a.view,a.params)}>{t('start')}</Button>:<TaskButton task={a.task} match={r=>r.input?.growth_item_id===item.id} input={{...a.input,growth_item_id:item.id}} onFinished={load} variant="outline">{t('start')}</TaskButton>}
+    return launch([item.id],item.id,t('start'))
   }
   if(!data)return <div className="space-y-5"><PageHeader title={tr('plan.title')} desc={t('subtitle')}/>{error?<Notice tone="error">{error}</Notice>:<Skeleton className="h-64"/>}</div>
 
   // ---- 按「谁该动手」分 ----
   const live=(i:any)=>['waiting','done'].includes(i.status)
-  const previews=b.batches.filter((x:any)=>x.status==='preview'&&x.preview_url&&b.items.some((i:any)=>i.batch_id===x.id&&!live(i)))
-  const choose=b.items.filter((i:any)=>i.kind==='new_content'&&i.status==='pending'&&!i.topic_id&&!i.landing_id&&!i.batch_id)
+  const active=(i:any)=>!live(i)&&i.status!=='dismissed'&&!!runFor(i)
+  const previews=b.batches.filter((x:any)=>x.status==='preview'&&x.preview_url&&b.items.some((i:any)=>i.batch_id===x.id&&!live(i)&&!active(i)&&i.status!=='dismissed'))
+  const choose=b.items.filter((i:any)=>!active(i)&&!failureFor(i)&&i.kind==='new_content'&&i.status==='pending'&&!i.topic_id&&!i.landing_id&&!i.batch_id)
   const judge=corrections.filter((c:any)=>c.awaiting)
-  const needIds=new Set([...b.items.filter((i:any)=>previews.some((x:any)=>x.id===i.batch_id)).map((i:any)=>i.id),...choose.map((i:any)=>i.id)])
-  const todo=b.items.filter((i:any)=>i.status==='pending'&&!i.batch_id&&!i.chat_id&&!needIds.has(i.id)).sort((a:any,c:any)=>Number(!!c.critical)-Number(!!a.critical))
+  const needIds=new Set([...b.items.filter((i:any)=>!live(i)&&!active(i)&&previews.some((x:any)=>x.id===i.batch_id)).map((i:any)=>i.id),...choose.map((i:any)=>i.id)])
+  const todo=b.items.filter((i:any)=>!active(i)&&!failureFor(i)&&i.status==='pending'&&!i.batch_id&&!i.chat_id&&!needIds.has(i.id)).sort((a:any,c:any)=>Number(!!c.critical)-Number(!!a.critical))
   const batchable=todo.filter((i:any)=>!['brand','legacy','new_content'].includes(i.kind))
   const changeOf=(i:any)=>changes.find((c:any)=>c.growth_item_id===i.id||c.id===i.change_id)
   const md=(s?:string)=>String(s||'').slice(5,10)
   const doing=b.items.filter((i:any)=>!needIds.has(i.id)&&!todo.includes(i)&&i.status!=='dismissed').map((i:any)=>{
     const {title}=lineOf(i),c=changeOf(i),draftB=b.batches.find((x:any)=>x.id===i.batch_id&&x.status!=='live')
     if(live(i))return {id:i.id,live:true,stage:i.status==='done'?t('stage_done'):t('stage_waiting'),title,when:c?t('live_when',{live:md(c.live_at),review:md(c.review_at)}):'',action:undefined}
-    return {id:i.id,live:false,stage:draftB?t('stage_draft'):i.topic_id?t('writing_in_content'):i.landing_id?t('making_landing'):t('stage_working'),title,when:'',action:itemAction(i)}
+    return {id:i.id,live:false,active:active(i),stage:active(i)?t('stage_working'):failureFor(i)?t('run_failed'):draftB?t('stage_draft'):i.topic_id?t('writing_in_content'):i.landing_id?t('making_landing'):t('stage_working'),title,when:'',action:itemAction(i)}
   })
+  const working=doing.filter((r:any)=>r.active)
+  const watching=doing.filter((r:any)=>r.live)
+  const review=doing.filter((r:any)=>!r.active&&!r.live)
+  const needCount=previews.length+choose.length+judge.length+review.length
+  const openRows=batch?.rows.filter((r:any)=>b.items.some((i:any)=>i.id===r.id&&i.batch_id===batch.id&&!live(i)&&i.status!=='dismissed'))||[]
+  const remainingIds=selected.filter(id=>openRows.some((r:any)=>r.id===id))
   const allDone=b.total>0&&!previews.length&&!choose.length&&!judge.length&&!todo.length&&doing.every((r:any)=>r.live)
   const firstResult=doing.length?b.items.filter(live).map((i:any)=>changeOf(i)?.review_at).filter(Boolean).sort()[0]:''
   const day=data.position?.day
@@ -66,34 +123,38 @@ export default function PlanView({ctx,params={},setParam,tabs=[]}:{ctx:Ctx;param
   const cpDate=(d:number)=>Number.isFinite(startMs)?new Date(startMs+(d-1)*86400000).toISOString().slice(5,10):''
   const nextCp=[30,60,90].find(d=>!p?.checkpoints?.some((c:any)=>c.day===d))
   const more=<RunButton fn="growth.more" input={{n:3}} onDone={load}>{t('more3')}</RunButton>
-  const titlesOf=(x:any)=>b.items.filter((i:any)=>i.batch_id===x.id&&!live(i)).map((i:any)=>lineOf(i).title.replace(/^[^：:]+[：:]/,'')).join('、')
+  const titlesOf=(x:any)=>b.items.filter((i:any)=>i.batch_id===x.id&&!live(i)&&!active(i)&&i.status!=='dismissed').map((i:any)=>lineOf(i).title.replace(/^[^：:]+[：:]/,'')).join('、')
 
   return <div className="space-y-6">
     <PageHeader title={tr('plan.title')} desc={`${t('subtitle')} · ${t('week_of',{week:b.week})}`}/>
     {error&&<Notice tone="error">{error}</Notice>}
     <GoalCard metric={metric} plan={p&&{...p,next_checkpoint:nextCp&&cpDate(nextCp)}} day={day} series={series} onDetails={()=>setDetails(true)} empty={draft(t('set_goal'))}/>
 
-    {(previews.length>0||choose.length>0||judge.length>0)&&<Section title={t('need_you')} sub={t('need_you_sub',{n:previews.length+choose.length+judge.length})}>
-      {previews.map((x:any)=><NeedCard key={x.id} icon="eye" verb={t('verb_preview')} what={`${t('kind_short_'+x.kind)}：${titlesOf(x)}`} why={String(x.summary||'').slice(0,160)} actions={<><a href={x.preview_url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center justify-center rounded-lg border bg-background px-3 text-sm">{t('open_preview')} ↗</a><Button size="sm" onClick={()=>openBatch(x)}>{t('confirm_publish')}</Button></>}/>)}
-      {choose.map((i:any)=>{const rec=i.recommendation==='article'?'article':'landing';const landing=<TaskButton task="landing-page" beforeRun={async()=>{const r:any=await runLocal('growth.toContent',{id:i.id,format:'landing'});return r.input}} onFinished={load} variant={rec==='landing'?'default':'outline'}>{t('landing')}{rec==='landing'?t('recommended'):''}</TaskButton>;const article=<Button size="sm" variant={rec==='article'?'default':'outline'} onClick={()=>startContent(i,'article')}>{t('article')}{rec==='article'?t('recommended'):''}</Button>
+    {task.error&&<Notice tone="error">{task.error}</Notice>}
+    {report&&<p role="status" className="text-sm text-muted-foreground">{report}</p>}
+    {needCount>0&&<Section title={t('need_you')} sub={t('need_you_sub',{n:needCount})}>
+      {previews.map((x:any)=><NeedCard key={x.id} icon="eye" verb={t('verb_preview')} what={`${t('kind_short_'+x.kind)}：${titlesOf(x)}`} why={String(x.summary||'').slice(0,160)} actions={<><a href={x.preview_url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center justify-center rounded-lg border bg-background px-3 text-sm">{t('open_preview')} ↗</a><Button variant="outline" size="sm" disabled={!!busy} onClick={()=>sync(x.id)}>{t(busy===x.id?'checking':'check_live')}</Button><Button size="sm" onClick={()=>openBatch(x)}>{t('confirm_publish')}</Button></>}/>)}
+      {review.length>0&&<Timeline rows={review}/> }
+      {choose.map((i:any)=>{const rec=i.recommendation==='article'?'article':'landing';const landing=<TaskButton task="landing-page" match={r=>r.input?.growth_item_id===i.id} beforeRun={async()=>{const r:any=await runLocal('growth.toContent',{id:i.id,format:'landing'});return r.input}} onFinished={load} variant={rec==='landing'?'default':'outline'}>{t('landing')}{rec==='landing'?t('recommended'):''}</TaskButton>;const article=<Button size="sm" variant={rec==='article'?'default':'outline'} onClick={()=>startContent(i,'article')}>{t('article')}{rec==='article'?t('recommended'):''}</Button>
         return <NeedCard key={i.id} icon="pen" verb={t('verb_choose')} what={i.title} why={(i.evidence||[]).map((e:any)=>e.label).filter(Boolean).slice(0,2).join(' · ')||i.why} actions={rec==='landing'?<>{landing}{article}</>:<>{article}{landing}</>}/>})}
       {judge.map((c:any)=><NeedCard key={c.id} icon="scale" verb={t('verb_judge')} what={`${c.engine} ·「${c.question}」`} why={t('judge_why',{report:c.report||'',fixed:md(c.site_fixed_at),now:md(c.recheck?.created_at)})} actions={<><Button size="sm" variant="outline" feedback={false} onClick={()=>ctx.go('geo',{channel:c.channel_id,q:c.question_id})}>{t('compare_answers')}</Button><div className="flex gap-2"><Button size="sm" variant="outline" className="flex-1" onClick={()=>action('geo.judge',{id:c.id,verdict:'corrected',result_id:c.recheck?.id})}>{t('corrected')}</Button><Button size="sm" variant="outline" className="flex-1" onClick={()=>action('geo.judge',{id:c.id,verdict:'still_wrong',result_id:c.recheck?.id})}>{t('still_wrong')}</Button></div></>}/>)}
     </Section>}
 
-    {allDone?<AllDone n={b.total} first={md(firstResult)} onMore={more} onCandidates={()=>setCandOpen(true)}/>:todo.length>0?<Section title={t('to_assistant')} sub={t('to_assistant_sub',{n:todo.length})} right={batchable.length>0&&<TaskButton task="batch-improve" input={{ids:batchable.map((i:any)=>i.id)}} onFinished={load}>{t('give_all',{n:batchable.length})}</TaskButton>}>
+    {allDone?<AllDone n={b.total} first={md(firstResult)} onMore={more} onCandidates={()=>setCandOpen(true)}/>:todo.length>0?<Section title={t('to_assistant')} sub={t('to_assistant_sub',{n:todo.length})} right={batchable.length>0&&launch(batchable.map((i:any)=>i.id),'all',t('give_all',{n:batchable.length}))}>
       <p className="-mt-1 text-xs text-muted-foreground">{t('give_note')}</p>
       <TodoList items={todo} action={itemAction}/>
     </Section>:b.total===0?<div className="flex flex-wrap items-center gap-3 rounded-xl border bg-background p-5 text-sm text-muted-foreground"><span className="flex-1">{t('empty')}</span>{more}</div>:null}
 
-    {doing.length>0&&<Section title={t('in_progress')} sub={t('in_progress_sub',{n:doing.length})}><Timeline rows={doing}/></Section>}
+    {working.length>0&&<Section title={t('working')} sub={t('working_sub',{n:working.length})}><Timeline rows={working}/></Section>}
+    {watching.length>0&&<Section title={t('watching')} sub={t('in_progress_sub',{n:watching.length})}><Timeline rows={watching}/></Section>}
     <Results changes={changes}/>
     <Candidates items={b.backlog} open={candOpen} setOpen={setCandOpen} onAdd={it=>action('growth.add',{id:it.id})} onDismiss={it=>action('growth.mark',{id:it.id,status:'dismissed'})}/>
     {tabs.filter(x=>x.value!=='growth').map(tab=><details key={tab.value} open={params.tab===tab.value} className="rounded-xl border bg-background p-5"><summary className="cursor-pointer font-medium">{tab.label}</summary>{params.tab===tab.value?tab.render():<Button variant="ghost" onClick={()=>setParam?.('tab',tab.value)}>{t('open')}</Button>}</details>)}
 
     <Dialog open={details} onClose={()=>setDetails(false)} title={t('d_title')} width={760}>{p&&<PlanDetails data={data} day={day} cpDate={cpDate} action={action} draft={draft}/>}</Dialog>
-    <Dialog open={!!batch} onClose={()=>setBatch(null)} title={t('review_draft')} width={1100} footer={batch?.kind==='new_content'?<div className="flex items-center justify-between gap-3"><p className="text-sm text-muted-foreground">{t('content_choice')}</p><Button variant="outline" onClick={()=>openChat(batch.chat_id)}>{tr('plan.continue_chat')}</Button></div>:<div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{batch?.preview_url?t('preview_first'):t('preview_pending')}</p><Button disabled={!selected.length} onClick={async()=>{try{const r:any=await runLocal('batch.select',{id:batch.id,ids:selected});openChat(r.chat_id);setBatch(null);load()}catch(e:any){setError(e.message)}}}>{batch?.preview_url?t('continue_preview',{n:selected.length}):t('continue_make_preview',{n:selected.length})}</Button></div>}>
-      {batch&&<div className="space-y-4"><p className="text-sm">{batch.summary}</p>{batch.kind!=='new_content'&&(batch.preview_url?<a href={batch.preview_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-sm font-medium text-primary-text hover:bg-primary/10">{t('preview_link')} ↗</a>:<Button size="sm" variant="outline" onClick={()=>openChat(batch.chat_id)}>{tr('plan.continue_chat')}</Button>)}<div className="overflow-x-auto"><table className="w-full min-w-[680px] text-sm"><thead><tr>{['select','before','after','reason'].map(k=><th className="p-3 text-left" key={k}>{t(k)}</th>)}</tr></thead><tbody>{batch.rows.map((r:any)=><tr key={r.id} className="border-t align-top"><td className="p-3"><input type="checkbox" aria-label={t('select')} checked={selected.includes(r.id)} onChange={e=>setSelected(s=>e.target.checked?[...s,r.id]:s.filter(id=>id!==r.id))}/></td><td className="p-3 whitespace-pre-wrap">{r.before}</td><td className="p-3 whitespace-pre-wrap text-primary-text">{r.after}</td><td className="p-3 whitespace-pre-wrap">{r.reason}</td></tr>)}</tbody></table></div>
-      {b?.items.filter((i:any)=>i.batch_id===batch.id&&i.kind==='new_content').map((item:any)=><div className="flex flex-wrap gap-2 border-t pt-3" key={item.id}><span className="w-full text-sm">{item.title} · {t('recommendation')}: {item.recommendation?t(item.recommendation):'—'}</span><Button size="sm" variant="outline" onClick={()=>startContent(item,'article')}>{t('article')}</Button><TaskButton task="landing-page" beforeRun={async()=>{const r:any=await runLocal('growth.toContent',{id:item.id,format:'landing'});return r.input}} onFinished={load}>{t('landing')}</TaskButton></div>)}
+    <Dialog open={!!batch&&openRows.length>0} onClose={()=>setBatch(null)} title={t('review_draft')} width={1100} footer={batch?.kind==='new_content'?<div className="flex items-center justify-between gap-3"><p className="text-sm text-muted-foreground">{t('content_choice')}</p><Button variant="outline" onClick={()=>openChat(batch.chat_id)}>{tr('plan.continue_chat')}</Button></div>:<div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{batch?.preview_url?t('preview_first'):t('preview_pending')}</p><Button disabled={!remainingIds.length} onClick={async()=>{try{const r:any=await runLocal('batch.select',{id:batch.id,ids:remainingIds});openChat(r.chat_id);setBatch(null);load()}catch(e:any){setError(e.message)}}}>{batch?.preview_url?t('continue_preview',{n:remainingIds.length}):t('continue_make_preview',{n:remainingIds.length})}</Button></div>}>
+      {batch&&<div className="space-y-4"><p className="text-sm">{batch.summary}</p>{batch.kind!=='new_content'&&(batch.preview_url?<a href={batch.preview_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-sm font-medium text-primary-text hover:bg-primary/10">{t('preview_link')} ↗</a>:<Button size="sm" variant="outline" onClick={()=>openChat(batch.chat_id)}>{tr('plan.continue_chat')}</Button>)}<div className="overflow-x-auto"><table className="w-full min-w-[680px] text-sm"><thead><tr>{['select','before','after','reason'].map(k=><th className="p-3 text-left" key={k}>{t(k)}</th>)}</tr></thead><tbody>{openRows.map((r:any)=><tr key={r.id} className="border-t align-top"><td className="p-3"><input type="checkbox" aria-label={t('select')} checked={selected.includes(r.id)} onChange={e=>setSelected(s=>e.target.checked?[...s,r.id]:s.filter(id=>id!==r.id))}/></td><td className="p-3 whitespace-pre-wrap">{r.before}</td><td className="p-3 whitespace-pre-wrap text-primary-text">{r.after}</td><td className="p-3 whitespace-pre-wrap">{r.reason}</td></tr>)}</tbody></table></div>
+      {b?.items.filter((i:any)=>i.batch_id===batch.id&&i.kind==='new_content').map((item:any)=><div className="flex flex-wrap gap-2 border-t pt-3" key={item.id}><span className="w-full text-sm">{item.title} · {t('recommendation')}: {item.recommendation?t(item.recommendation):'—'}</span><Button size="sm" variant="outline" onClick={()=>startContent(item,'article')}>{t('article')}</Button><TaskButton task="landing-page" match={r=>r.input?.growth_item_id===item.id} beforeRun={async()=>{const r:any=await runLocal('growth.toContent',{id:item.id,format:'landing'});return r.input}} onFinished={load}>{t('landing')}</TaskButton></div>)}
       <TaskRequirements task={task.task} onSaved={task.setTask} title={t('requirements')} hint={t('preview_first')}/></div>}
     </Dialog>
   </div>

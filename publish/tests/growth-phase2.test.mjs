@@ -32,3 +32,60 @@ test('due tasks require API80, weekly default off, checkpoint enabled and no pro
 
 test('new critical work enters a full week without evicting in-flight work',()=>{const ctx=context({growth_items:Array.from({length:8},(_,i)=>({id:'g'+i,key:'g'+i,week:g.weekOf(),status:i===0?'doing':'pending',active_signal:true,estimated_clicks:i})).concat([{id:'urgent',key:'urgent',kind:'technical',critical:true,status:'pending',active_signal:true}])});g.choose({},ctx);const board=g.board({},ctx);assert.equal(board.total,8);assert.equal(board.items[0].id,'urgent');assert.ok(board.items.some(i=>i.id==='g0'))})
 test('partial source failure also prevents arming weekly draft',async()=>{const ctx=context({keywords:[keyword('k')]});ctx.step=async()=>({channels:[{error:'permission denied'}]});await assert.rejects(w.prepare({manual:true},ctx),/source checks failed/);assert.equal(ctx.tables.growth_preparations[0].draft_status,'pending')})
+
+function previewFixture(ids){
+  const ctx=context({channels:[{id:'site',live_url:'https://site.test'}],
+    growth_items:ids.map(id=>({id,key:id,kind:'striking',channel_id:'site',page:'https://site.test/'+id,status:'pending',target_queries:'["table"]'}))})
+  const {id}=b.save({kind:'striking',summary:'test',rows:ids.map(id=>({id,before:'Old title',after:'New content '+id,reason:'test'}))},ctx)
+  const checks=ids.map(item_id=>({item_id,url:'https://site.test/'+item_id,contains:['New content '+item_id]}))
+  const preview={id,url:'https://preview.test/a',checks}
+  ctx.html=text=>({text:()=>text,find:()=>[]})
+  return {ctx,id,preview}
+}
+test('external publish verifies per page, preserves remaining selection and never repeats tracking',async t=>{
+  const {ctx,id,preview}=previewFixture(['a','b'])
+  b.preview(preview,ctx)
+  b.select({id,ids:['a','b']},ctx)
+  ctx.chat_id=''
+  let second=false
+  t.mock.method(globalThis,'fetch',async url=>new Response(url.endsWith('/a')?'New content a':second?'New content b':'unrelated deployment'))
+  assert.deepEqual(await b.syncLive({},ctx),{verified:1,pending:1,failed:0,missing:0})
+  assert.equal(ctx.tables.growth_batches[0].status,'preview')
+  assert.equal(ctx.tables.growth_batches[0].selected_ids,'["b"]')
+  assert.equal(ctx.tables.site_changes[0].target_queries,'["table"]')
+  assert.throws(()=>b.select({id,ids:['a']},ctx),/Invalid selection/)
+  assert.equal((await b.syncLive({id},ctx)).verified,0)
+  second=true
+  assert.equal((await b.syncLive({},ctx)).verified,1)
+  assert.equal(ctx.tables.growth_batches[0].status,'live')
+  assert.equal(ctx.tables.site_changes.length,2)
+  assert.equal((await b.syncLive({},ctx)).verified,0)
+})
+test('checks cannot be injected outside preview, follow redirects, or mark a changed draft',async t=>{
+  const {ctx,id,preview}=previewFixture(['a'])
+  assert.throws(()=>b.preview({...preview,checks:[{...preview.checks[0],url:'https://other.test/'}]},ctx),/production/)
+  b.preview(preview,ctx)
+  let redirect=true
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(!redirect)ctx.tables.growth_batches[0]={...ctx.tables.growth_batches[0],rows:'[]'}
+    return {ok:true,url:redirect?'https://site.test/wrong':url,text:async()=>'New content a'}
+  })
+  assert.equal((await b.syncLive({id},ctx)).failed,1)
+  redirect=false
+  assert.equal((await b.syncLive({id},ctx)).verified,0)
+  assert.equal(ctx.tables.site_changes,undefined)
+})
+test('legacy preview needs both exact changed title and meta description',async t=>{
+  const {ctx,id,preview}=previewFixture(['a','b'])
+  b.preview({...preview,checks:undefined},ctx)
+  const batch=ctx.tables.growth_batches[0],rows=JSON.parse(batch.rows)
+  rows[0].after='标题：New product size guide；描述：Dimensions and pricing.；additional notes'
+  batch.rows=JSON.stringify(rows)
+  let description='Old description'
+  ctx.html=()=>({text:()=>'',find:q=>q==='title'?[{text:'New product size guide'}]:[{attrs:{content:description}}]})
+  t.mock.method(globalThis,'fetch',async()=>new Response(''))
+  assert.deepEqual(await b.syncLive({id},ctx),{verified:0,pending:1,failed:0,missing:1})
+  description='Dimensions and pricing.'
+  assert.equal((await b.syncLive({id},ctx)).verified,1)
+  assert.equal(ctx.tables.growth_items[1].status,'doing')
+})
