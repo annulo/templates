@@ -46,10 +46,13 @@ export async function data(input: { days?: number }, ctx: any) {
   }
 
   // 这一期发出去的内容
-  const articles = all(ctx, 'articles').filter((a) => a.status === 'published' && inWindow(Date.parse(a.published_at || '') || 0))
+  // 手动标成已发布、登记了平台的（小红书、抖音这些自己发的，articles.manual_posts）也算，按登记的日期
+  const manualOf = (a: any): { platform: string; name?: string; published_at: string }[] => { try { const v = JSON.parse(a.manual_posts || '[]'); return Array.isArray(v) ? v : [] } catch { return [] } }
+  const manualIn = (a: any) => manualOf(a).filter((m) => inWindow(Date.parse(m.published_at || '') || 0))
+  const articles = all(ctx, 'articles').filter((a) => a.manual_status !== 'draft' && (((a.status === 'published' || a.manual_status === 'published') && inWindow(Date.parse(a.published_at || '') || 0)) || manualIn(a).length > 0))
   const posts = all(ctx, 'social_posts').filter((p) => p.status === 'published' && inWindow(Date.parse(p.published_at || '') || 0))
   const content = {
-    articles: articles.map((a) => ({ title: a.title, url: a.url })),
+    articles: articles.map((a) => ({ title: a.title, url: a.url, ...(manualIn(a).length ? { manual_platforms: manualIn(a).map((m) => m.name || m.platform) } : {}) })),
     social_posts: posts.length,
     social_by_channel: Object.entries(posts.reduce((m: Record<string, number>, p) => ((m[chName[p.channel_id] ?? p.channel_id] = (m[chName[p.channel_id] ?? p.channel_id] ?? 0) + 1), m), {})).map(([channel, n]) => ({ channel, n })),
     // 写好了还没发的文章

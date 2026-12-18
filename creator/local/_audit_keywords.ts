@@ -27,7 +27,7 @@ const pathKey = (u: string) => {
  * pages 是这次体检抓到的页面；read(urls) 读这次没抓到的目标页面（audit.ts 传进来，按同样的规则解析）。
  * 按网址的路径对页面（体检用预览地址时，域名和 GSC 里的正式域名不一样，路径是一样的）。
  */
-export async function keywordChecks(channelId: string, pages: P[], ctx: any, read: (urls: string[]) => Promise<P[]>): Promise<Found[]> {
+export async function keywordChecks(channelId: string, pages: P[], ctx: any, read: (urls: string[]) => Promise<P[]>, onSite: (url: string) => boolean = () => true): Promise<Found[]> {
   let kws: Kw[] = []
   try {
     kws = ctx.db.query('keywords', { where: { channel_id: channelId }, limit: 1000 }).list.filter((k: Kw) => k.status === 'idea' || k.status === 'targeting')
@@ -38,7 +38,10 @@ export async function keywordChecks(channelId: string, pages: P[], ctx: any, rea
   const en = isEn(ctx)
   const q = (s: string) => (en ? `"${s}"` : `「${s}」`)
   const byPath = new Map(pages.filter((p) => p.html).map((p) => [pathKey(p.url), p]))
-  const targetOf = (k: Kw) => k.target_page || k.gsc_page || ''
+  const targetOf = (k: Kw) => {
+    const url = k.target_page || k.gsc_page || ''
+    return onSite(url) ? url : ''
+  }
   const missingPaths = [...new Set(kws.map(targetOf).filter((u) => u && !byPath.has(pathKey(u))))].slice(0, MAX_EXTRA)
   if (missingPaths.length) for (const p of await read(missingPaths)) if (p.html) byPath.set(pathKey(p.url), p)
 
@@ -90,7 +93,8 @@ export async function keywordChecks(channelId: string, pages: P[], ctx: any, rea
   const fights = kws
     .map((k) => {
       try {
-        return { k, ps: JSON.parse(k.gsc_pages || '[]') as { page: string; position: number }[] }
+        const ps = JSON.parse(k.gsc_pages || '[]') as { page: string; position: number }[]
+        return { k, ps: ps.filter((p) => onSite(p.page)) }
       } catch {
         return { k, ps: [] }
       }
