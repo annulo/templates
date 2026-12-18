@@ -1,3 +1,7 @@
+- version: 0.49.2
+  zh: "网站检查只检查官网，避免把交付后台的禁止收录等设置误报为问题。"
+  en: "Website checks now use the public site and skip the delivery console, avoiding false indexing warnings."
+
 - version: 0.49.1
   zh: "增长计划会逐项核对网页端发布结果，单项执行只处理该项，待审核草稿和已上线页面分开显示。"
   en: "Growth plans now verify live pages individually, run only the selected task, and separate drafts for review from live pages."

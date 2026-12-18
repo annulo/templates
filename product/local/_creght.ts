@@ -65,8 +65,19 @@ export function previewURL(ctx: any, siteID: string, host?: string) {
 
 /** 发布状态：published、live_url（自定义域名优先，没发布过是空）、preview_url、system_domain、domains[]。
  *  还没加成渠道的站点（向导里选站点时）要写 host */
-export function status(ctx: any, projectID: string, siteID: string, host?: string) {
-  return call(ctx, projectID, 'site_status', { project_id: projectID, site_id: siteID }, host)
+export async function status(ctx: any, projectID: string, siteID: string, host?: string) {
+  const st = await call(ctx, projectID, 'site_status', { project_id: projectID, site_id: siteID }, host)
+  if (!st?.live_url) return st
+  // 旧版 site_status 的 live_url 可能取了第一条绑定（交付后台），report_url 才按主域名选。
+  // 部分版本不返回 kind，兼容常见的 admin 子域。后台也不能算作官网别名。
+  const adminHosts = new Set((st.domains ?? []).filter((d: any) => d.kind === 'delivery_admin').map((d: any) => norm(d.domain)))
+  const isAdmin = (host: string) => /^admin\./i.test(host) || adminHosts.has(norm(host))
+  const domains = (st.domains ?? []).filter((d: any) => d.domain && !isAdmin(d.domain))
+  const publicURL = (url: string) => url && !isAdmin(new URL(url).hostname) ? url : ''
+  const custom = domains.find((d: any) => d.is_primary === 1) ?? domains.find((d: any) => !d.system && d.domain !== st.system_domain)
+  const fallback = custom?.domain || st.system_domain
+  const live_url = publicURL(st.report_url) || publicURL(st.live_url) || (fallback ? 'https://' + fallback : '')
+  return { ...st, domains, live_url }
 }
 
 /** 渠道站点的正式地址（live_url，自定义域名优先，没发布过是空，不带结尾的 /）。和渠道表里记的不一样就写回 channels.live_url：
