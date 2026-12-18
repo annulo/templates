@@ -88,3 +88,40 @@ test('a target that redirects to www is crawled at www', async () => {
   finally { global.fetch = old }
   assert.deepEqual(calls.slice(1, 3), ['https://www.example.com/robots.txt', 'https://www.example.com/llms.txt'])
 })
+
+test('channel audit uses the public primary URL and repairs a cached console URL', async () => {
+  const creght = fs.readFileSync(new URL('../../core/features/websites/local/_creght.ts', import.meta.url), 'utf8').replace(/^import .*$/gm, '')
+  const { status, liveURL } = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(creght)).toString('base64')}`)
+  const st = {
+    live_url: 'https://admin.example.com', report_url: 'https://www.example.com/',
+    domains: [{ domain: 'admin.example.com' }, { domain: 'example.com' }, { domain: 'www.example.com' }],
+  }
+  const writes = []
+  const ctx = { mcp: async () => st, db: { query: () => ({ list: [] }), update: (...args) => writes.push(args) } }
+  const ch = { id: 'c', project_id: 'p', site_id: 's', live_url: st.live_url }
+  assert.equal(await liveURL(ctx, ch), 'https://www.example.com')
+  assert.deepEqual(writes, [['channels', 'c', { live_url: 'https://www.example.com' }]])
+  assert.deepEqual((await status(ctx, 'p', 's')).domains, st.domains.slice(1))
+  delete st.report_url
+  st.domains = [{ domain: 'desk.example.com', kind: 'delivery_admin' }, { domain: 'www.example.com' }]
+  st.live_url = 'https://desk.example.com'
+  assert.equal(await liveURL(ctx, ch), 'https://www.example.com')
+  st.live_url = ''
+  assert.equal(await liveURL(ctx, ch), '')
+})
+
+test('sitemap index skips delivery console before fetching it', async () => {
+  const { sitemapURLs } = await import(`data:text/javascript;base64,${Buffer.from(js + '\nexport { sitemapURLs }').toString('base64')}`)
+  const calls = []
+  const old = global.fetch
+  global.fetch = async url => {
+    calls.push(url)
+    return response(200, url.endsWith('index.xml')
+      ? '<sitemapindex><loc>https://admin.example.com/pages.xml</loc><loc>https://example.com/pages.xml</loc></sitemapindex>'
+      : '<urlset><loc>https://example.com/info</loc><loc>https://admin.example.com/</loc></urlset>')
+  }
+  try {
+    assert.deepEqual(await sitemapURLs('https://example.com/index.xml', 'example.com', 50), ['https://example.com/info'])
+    assert.deepEqual(calls, ['https://example.com/index.xml', 'https://example.com/pages.xml'])
+  } finally { global.fetch = old }
+})

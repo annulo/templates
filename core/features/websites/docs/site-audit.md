@@ -2,6 +2,7 @@
 
 `local/audit.ts` 为渠道体检和任意网址体检共用的检测规则。
 
+- Creght 渠道按已发布站点的主域名（report_url）检查，交付后台不参与选址和官网别名检查。重新体检会更新渠道缓存的正式地址。
 - 首页/内容页从输入 URL 开始抓取；robots.txt、llms.txt 和默认 sitemap.xml 从该 URL 的域名根目录读取，不拼在页面路径或查询参数后面。
 - robots.txt 按指令内容识别，llms.txt 接受非空文本/Markdown；内容类型错标成 text/html 的纯文本仍可识别。HTML 页面、挑战页、JSON 响应不作为 llms.txt。
 - 仅 HTTP 404/410 或成功返回空内容时报告文件缺失。

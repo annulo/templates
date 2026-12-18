@@ -245,3 +245,13 @@ test('site audit flags only each page\'s main keyword, and competing pages', asy
   assert.ok(found.some((f) => f.check === 'keyword_cannibal'))
   assert.equal(JSON.parse(tables.keywords[1].onpage).primary, false)
 })
+
+test('site audit skips stale console targets and competing pages', async () => {
+  const consoleURL = 'https://admin.example.com/users'
+  const ctx = fakeCtx({ keywords: [{
+    id: 'k1', channel_id: 'c1', keyword: 'users', status: 'idea', target_page: consoleURL,
+    gsc_pages: JSON.stringify([{ page: consoleURL }, { page: 'https://www.example.com/users' }]),
+  }] })
+  const found = await auditKw.keywordChecks('c1', [], ctx, () => assert.fail('unexpected request'), url => url.startsWith('https://www.example.com/'))
+  assert.deepEqual(found, [])
+})

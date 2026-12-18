@@ -227,8 +227,11 @@ async function page(r: any, url: string, host: string, ctx: any, own: string[] =
   return p
 }
 
+const onSite = (url: string, host: string) => hostOf(url) === host || hostOf(url) === twinHost(host)
+
 /** sitemap 里的地址；是 sitemap 索引就再展开一层。没有（404、410）是 []，读不到（超时、5xx，重试过）是 null：不能说成「没有 sitemap」 */
 async function sitemapURLs(url: string, host: string, limit: number, depth = 0): Promise<string[] | null> {
+  if (!onSite(url, host)) return []
   let r: any = null
   for (let i = 0; i < 2 && !r?.ok; i++) {
     r = await fetch(url).catch(() => null)
@@ -245,7 +248,7 @@ async function sitemapURLs(url: string, host: string, limit: number, depth = 0):
     }
     return out
   }
-  return locs.filter((u) => hostOf(u) === host || hostOf(u) === twinHost(host)).slice(0, limit)
+  return locs.filter((u) => onSite(u, host)).slice(0, limit)
 }
 
 /**
@@ -901,7 +904,7 @@ async function runOne(input: { channel_id?: string; max?: number; dry?: boolean 
     found.push(...(await keywordChecks(ch.id, site.pages, ctx, async (urls) => {
       const rs = await ctx.fetchAll(urls)
       return Promise.all(urls.map((u, i) => page(rs[i], u, host, ctx, [])))
-    })))
+    }, (url) => onSite(url, host))))
   } catch (e: any) {
     ctx.log(L(ctx, '关键词检查没做成：', 'Keyword checks failed: ') + (e?.message ?? e))
   }
