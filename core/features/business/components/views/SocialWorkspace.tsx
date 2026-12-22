@@ -10,7 +10,7 @@ import Lightbox from '../Lightbox'
 import Select from '../Select'
 import { useTask } from '../Task'
 import { Badge, Button, Dialog, Notice, cx, inputCls, toast } from '../ui'
-import { AccountList, NewDraftDialog, accountBlocked, socialAccounts, targetsOf, variantsOf, legacyOf, itemsOf, type MediaItem, type Variant } from '../SocialAccounts'
+import { AccountList, NewDraftDialog, accountBlocked, longFormOnly, socialAccounts, targetsOf, variantsOf, legacyOf, itemsOf, type MediaItem, type Variant } from '../SocialAccounts'
 import { lengthOn } from '../../local/_types'
 import { PostStatusBar, PostedView, SentContent } from '../SocialPosted'
 import { StageBadge } from '../ContentStatus'
@@ -163,7 +163,10 @@ export default function SocialWorkspace({ ctx, data, entries, params, setParam, 
     try {
       const now = new Date().toISOString()
       const first = ctx.channels.find((c) => c.id === ids[0])
-      const a = await dbCreate('articles', { title: '', type: 'post', body: '', summary: '', tags: '[]', status: 'draft', workspace: 'social', channel_id: '',
+      const chosen = ctx.channels.filter(ch => ids.includes(ch.id))
+      const article = chosen.some(longFormOnly)
+      if (article && chosen.some(ch => !typePlatforms('article').includes(ch.type))) throw new Error(s('article_only'))
+      const a = await dbCreate('articles', { title: '', type: article ? 'article' : 'post', body: '', summary: '', tags: '[]', status: 'draft', workspace: 'social', channel_id: '',
         targets: JSON.stringify(ids), variants: '{}', target_account_id: first?.id || '', target_platform: first?.type || '', created_at: now, updated_at: now } as any)
       setCreating(false)
       reload()

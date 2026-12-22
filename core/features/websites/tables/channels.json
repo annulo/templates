@@ -6,7 +6,7 @@
     "properties": {
       "type": {
         "type": "string",
-        "description": "渠道类型：creght_site / wordpress / xiaohongshu / douyin / x / wechat_mp / linkedin / facebook / instagram / youtube / bilibili / zhihu"
+        "description": "渠道类型：creght_site / wordpress / xiaohongshu / douyin / x / wechat_mp / linkedin / facebook / instagram / youtube / bilibili / zhihu / juejin"
       },
       "name": {
         "type": "string",

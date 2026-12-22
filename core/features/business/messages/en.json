@@ -164,6 +164,7 @@
       "xiaohongshu": "Xiaohongshu",
       "douyin": "Douyin",
       "wechat": "WeChat",
+      "juejin": "Juejin",
       "zhihu": "Zhihu"
     },
     "channel_types": {
@@ -214,6 +215,10 @@
       "bilibili": {
         "label": "Bilibili",
         "hint": "A browser window opens; scan the QR code with the Bilibili app"
+      },
+      "juejin": {
+        "label": "Juejin",
+        "hint": "Sign in to Juejin and leave the profile menu open"
       },
       "zhihu": {
         "label": "Zhihu",
@@ -318,6 +323,18 @@
         "m_shares": "Shares",
         "m_collects": "Favorites",
         "review_note": "Bilibili reviews each upload."
+      },
+      "juejin": {
+        "label": "Juejin",
+        "noun": "Article",
+        "body_hint": "Markdown article with a title up to 50 characters, a required category and up to 3 tags.",
+        "login_hint": "Sign in to Juejin and leave the profile menu open",
+        "m_views": "Views",
+        "m_likes": "Likes",
+        "m_comments": "Comments",
+        "m_collects": "Saves",
+        "category": "Juejin category (required)",
+        "category_hint": "Enter the category as shown on Juejin, e.g. 前端 or 后端"
       },
       "zhihu": {
         "label": "Zhihu",
@@ -1509,6 +1526,7 @@
     "need_update": "Annulo on the computer is too old, or has another project open: update Annulo and switch to this project on the computer."
   },
   "article": {
+    "markdown_images": "Images are appended. Move the ![alt](url) line to change the position.",
     "t_article_desc": "Title + rich text with headings, lists and images in the text; goes to websites and Zhihu.",
     "pub_hint": "Pick the websites and accounts to post to (any number). The article goes out as it is; editing it later doesn't change what's already posted (websites can be updated).",
     "pub_rewrite_hint": "Greyed-out websites and accounts don't take this type ({type}); rewrite it into a type they do.",
@@ -1706,6 +1724,8 @@
     "acc_unsupported": "This platform can't take posts yet",
     "acc_expired": "Login expired; sign in again",
     "new_which": "Post to which accounts?",
+    "article_shared": "Share one Markdown article and its images. You can change the accounts before publishing.",
+    "article_only": "Select long-form accounts together in a separate draft.",
     "new_which_hint": "The first one you pick is the main account: write the copy on its tab; the others follow it by default and can be edited separately. You can change this later.",
     "new_count": "{n} selected",
     "new_start": "Start writing",

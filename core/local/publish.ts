@@ -59,7 +59,7 @@ function siteOf(ctx: any, id: string) {
 /** 以前网站版本能单独改标题、正文…：发布脚本有就用它的（publishTo 里「空则继承文章」）。现在文章就是要发的内容，发之前清掉 */
 const OVERRIDES = { title: '', summary: '', body: '', video: '', keywords: '' }
 
-export function prepare(input: { article_id: string; channel_ids: string[]; scheduled_at?: string; plan_item_id?: string }, ctx: any) {
+export function prepare(input: { article_id: string; channel_ids: string[]; juejin_category?: string; scheduled_at?: string; plan_item_id?: string }, ctx: any) {
   let a = ctx.db.get('articles', input?.article_id)
   if (!a) throw new Error(L(ctx, '没有这篇文章：', 'No such article: ') + input?.article_id)
   // 老文章补成插件认的格式再发（帖子按补好的生成）
@@ -100,6 +100,11 @@ export function prepare(input: { article_id: string; channel_ids: string[]; sche
     if (!platformsFor(typeOf(src)).includes(ch.type)) { problems.push({ channel_id: id, problems: [L(ctx, '这个平台不支持这种类型的文章，先改写成它支持的类型', "This platform doesn't take this type; rewrite it into a type it supports first")] }); continue }
     const now = new Date().toISOString()
     const post: any = fromContent(src, ch.type)
+    if (post.kind === 'article' && (ch.type === 'juejin' || ch.type === 'zhihu')) {
+      // 长文编辑器把封面存在 cover，社媒帖子用 video_cover。
+      post.video_cover = src.cover || post.video_cover
+      if (ch.type === 'juejin') post.category = input.juejin_category?.trim() ?? post.category
+    }
     const tagged = optional('backlinks')?.tagLinks?.({ body: post.body, platform: ch.type, plan_item_id: planItem }, ctx)
     if (tagged?.tagged) post.body = tagged.body
     const row = { ...post, status: at ? 'scheduled' : 'approved', scheduled_at: at, error: null, review_note: null, updated_at: now }

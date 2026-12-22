@@ -71,8 +71,11 @@ export function variantsOf(a: Partial<Article>): Record<string, Variant> {
 export const socialAccounts = (channels: Channel[]) => channels.filter((c) => !isSite(c) && !!CHANNEL_TYPES[c.type])
 
 /** 这个账号现在不能选的原因；空的是能选（平台一种形式都不收、登录过期） */
+export const longFormOnly = (ch: Channel) => typePlatforms('article').includes(ch.type)
+  && !typePlatforms('post').includes(ch.type) && !typePlatforms('video').includes(ch.type)
+
 export function accountBlocked(ch: Channel): string {
-  if (!typePlatforms('post').includes(ch.type) && !typePlatforms('video').includes(ch.type)) return s('acc_unsupported')
+  if (!typePlatforms('article').includes(ch.type) && !typePlatforms('post').includes(ch.type) && !typePlatforms('video').includes(ch.type)) return s('acc_unsupported')
   if (ch.login_status === 'expired') return s('acc_expired')
   return ''
 }
@@ -91,7 +94,9 @@ export function AccountList({ accounts, picked, onChange, onMain, compact = fals
   const rows = [...picked.map((id) => accounts.find((c) => c.id === id)).filter(Boolean) as Channel[], ...accounts.filter((c) => !picked.includes(c.id))]
   return <div className="grid gap-1.5">
     {rows.map((ch) => {
-      const on = picked.includes(ch.id), why = accountBlocked(ch), isMain = on && picked[0] === ch.id
+      const on = picked.includes(ch.id)
+      const why = accountBlocked(ch) || (compact && longFormOnly(ch) ? s('article_only') : '')
+      const isMain = on && picked[0] === ch.id
       return <div key={ch.id} draggable={on && picked.length > 1} onDragStart={() => setDragId(ch.id)} onDragOver={(e) => { if (dragId && on) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); dropOn(ch.id) }} onDragEnd={() => setDragId('')}
         className={cx('flex items-center gap-2.5 rounded-lg border px-3', dragId === ch.id && 'opacity-40', compact ? 'py-1.5' : 'py-2', on ? 'border-primary/50 bg-primary/5' : 'border-border', why && !on && 'opacity-60')}>
         {picked.length > 1 && <GripVertical className={cx('-ml-1.5 size-4 shrink-0', on ? 'cursor-grab text-muted-foreground' : 'invisible')} aria-hidden />}
@@ -110,13 +115,15 @@ export function AccountList({ accounts, picked, onChange, onMain, compact = fals
 
 /** 新建「自己写」：先选发到哪些账号（可以不选，之后在编辑页加） */
 export function NewDraftDialog({ open, accounts, picked, setPicked, busy, onCancel, onCreate }: { open: boolean; accounts: Channel[]; picked: string[]; setPicked: (ids: string[]) => void; busy: boolean; onCancel: () => void; onCreate: () => void }) {
+  const chosen = accounts.filter(ch => picked.includes(ch.id))
+  const mixed = chosen.some(longFormOnly) && chosen.some(ch => !typePlatforms('article').includes(ch.type))
   return <Dialog open={open} onClose={() => !busy && onCancel()} title={s('new_which')} width={460} footer={<>
     <span className="mr-auto text-xs text-muted-foreground">{s('new_count', { n: picked.length })}</span>
     <Button variant="ghost" disabled={busy} onClick={onCancel}>{tr('common.cancel')}</Button>
-    <Button disabled={busy} onClick={onCreate}>{s('new_start')}</Button>
+    <Button disabled={busy || mixed} onClick={onCreate}>{s('new_start')}</Button>
   </>}>
     <div className="space-y-3">
-      <p className="text-xs leading-relaxed text-muted-foreground">{s('new_which_hint')}</p>
+      <p className={cx('text-xs leading-relaxed', mixed ? 'text-destructive' : 'text-muted-foreground')}>{mixed ? s('article_only') : chosen.some(longFormOnly) ? s('article_shared') : s('new_which_hint')}</p>
       <AccountList accounts={accounts} picked={picked} onChange={setPicked} onMain={(id) => setPicked([id, ...picked.filter((x) => x !== id)])} />
     </div>
   </Dialog>

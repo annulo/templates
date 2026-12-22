@@ -17,6 +17,7 @@ const PLATFORMS: Record<string, { hosts: string[]; names: string[] }> = {
   xiaohongshu: { hosts: ['xiaohongshu.com', 'xhslink.com'], names: ['xiaohongshu', 'xhs'] },
   douyin: { hosts: ['douyin.com'], names: ['douyin'] },
   bilibili: { hosts: ['bilibili.com', 'b23.tv'], names: ['bilibili'] },
+  juejin: { hosts: ['juejin.cn'], names: ['juejin', '掘金'] },
   zhihu: { hosts: ['zhihu.com'], names: ['zhihu'] },
 }
 

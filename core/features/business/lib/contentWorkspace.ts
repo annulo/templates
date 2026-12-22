@@ -29,7 +29,7 @@ const parse = (value: any) => {
 }
 export const platformWorkspace = (platform?: string): ContentWorkspace | undefined =>
   ['website', 'creght_site', 'wordpress'].includes(platform || '') ? 'website'
-    : ['social', 'xiaohongshu', 'douyin', 'x', 'linkedin', 'facebook', 'instagram', 'youtube', 'bilibili', 'zhihu', 'wechat_mp'].includes(platform || '') ? 'social' : undefined
+    : ['social', 'xiaohongshu', 'douyin', 'x', 'linkedin', 'facebook', 'instagram', 'youtube', 'bilibili', 'zhihu', 'juejin', 'wechat_mp'].includes(platform || '') ? 'social' : undefined
 
 /** 手动登记的发布（articles.manual_posts）：本机函数也要读，所以不 import 页面的 lib/manualPosts.ts，这里自己解析 */
 export function manualPostsOf(record: any): { id: string; platform: string; name?: string; url?: string; published_at: string }[] {
