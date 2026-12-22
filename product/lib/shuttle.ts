@@ -12,7 +12,7 @@ import { uploadAsset } from 'talizen/assets'
 export { ShuttleUnavailable, MemberLoginRequired, memberLoginURL, isNeedsShuttle, shuttleMissing, inShuttle, fnManifest, computerStatus, watchComputer, assistantOnline, type FnManifest, type ComputerStatus } from './remote'
 
 /** 渠道类型。creght_site、wordpress、website 是网站（website 只填了网址：能检查、能连谷歌，不能发布）；其余是社媒。 */
-export type ChannelType = 'creght_site' | 'wordpress' | 'website' | 'xiaohongshu' | 'douyin' | 'x' | 'wechat_mp' | 'linkedin' | 'facebook' | 'instagram' | 'threads' | 'youtube' | 'bilibili' | 'zhihu'
+export type ChannelType = 'creght_site' | 'wordpress' | 'website' | 'xiaohongshu' | 'douyin' | 'x' | 'wechat_mp' | 'linkedin' | 'facebook' | 'instagram' | 'threads' | 'youtube' | 'bilibili' | 'zhihu' | 'juejin'
 
 export type Channel = {
   id: string
@@ -98,7 +98,7 @@ async function api<T>(path: string, init?: { method?: string; body?: unknown }):
 }
 
 /** 社媒平台：账号在社媒插件的 social_accounts 表里（github.com/annulo/plugins 的 social），网站在 channels 表里 */
-export const SOCIAL_TYPES: ChannelType[] = ['xiaohongshu', 'douyin', 'x', 'linkedin', 'facebook', 'instagram', 'youtube', 'bilibili', 'zhihu']
+export const SOCIAL_TYPES: ChannelType[] = ['xiaohongshu', 'douyin', 'x', 'linkedin', 'facebook', 'instagram', 'youtube', 'bilibili', 'zhihu', 'juejin']
 
 /**
  * 已添加的渠道：网站（channels 表）+ 社媒账号（社媒插件的 social_accounts 表），页面当成一个列表用。

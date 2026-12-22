@@ -211,6 +211,7 @@
     "metrics_none": "还没采集到数据",
     "metrics_refresh": "更新数据",
     "delete_from_site_hint": "把网站上的这篇删掉，这条发布记录也一起删",
+    "markdown_images": "图片会插到文末。移动整行 ![说明](地址) 即可调整位置。",
     "t_article_desc": "标题 + 富文本正文，小标题、列表、图片插在正文里；网站和知乎发它。",
     "pub_hint": "勾选要发的网站和账号（可以多选）。文章原样发出去；发出去以后再改文章，不影响已经发出去的（网站可以点「更新到网站」）。",
     "pub_rewrite_hint": "灰掉的网站和账号不发{type}，可以先改写成它们支持的类型。",
@@ -1147,6 +1148,10 @@
         "label": "B 站",
         "hint": "弹出浏览器窗口，用哔哩哔哩 App 扫码登录"
       },
+      "juejin": {
+        "label": "掘金",
+        "hint": "在浏览器登录掘金后，展开头像菜单，保持「我的主页」可见"
+      },
       "zhihu": {
         "label": "知乎",
         "hint": "弹出浏览器窗口，用知乎 App 扫码或手机验证码登录"
@@ -1246,6 +1251,18 @@
         "m_collects": "收藏",
         "review_note": "投稿后要等 B 站审核。"
       },
+      "juejin": {
+        "label": "掘金",
+        "noun": "文章",
+        "body_hint": "Markdown 长文，标题最多 50 字，分类必选，最多 3 个标签。",
+        "login_hint": "在浏览器登录掘金后，展开头像菜单，保持「我的主页」可见",
+        "m_views": "阅读",
+        "m_likes": "点赞",
+        "m_comments": "评论",
+        "m_collects": "收藏",
+        "category": "掘金分类（必填）",
+        "category_hint": "填写掘金发布页的分类名称，如前端、后端"
+      },
       "zhihu": {
         "label": "知乎",
         "noun": "文章",
@@ -1273,6 +1290,7 @@
       "xiaohongshu": "小红书",
       "douyin": "抖音",
       "wechat": "微信",
+      "juejin": "掘金",
       "zhihu": "知乎"
     },
     "asset_kinds": {
@@ -4194,6 +4212,8 @@
     "acc_unsupported": "这个平台还不能发内容",
     "acc_expired": "登录过期，先重新登录",
     "new_which": "发到哪些账号？",
+    "article_shared": "共用一篇 Markdown 长文和配图，发布时可以调整账号。",
+    "article_only": "长文账号请和其他长文账号一起选择。",
     "new_which_hint": "先选的是主账号：文案写在它那页，其他账号默认跟着它，也能单独改。以后可以在编辑页改。",
     "new_count": "已选 {n} 个",
     "new_start": "开始写",

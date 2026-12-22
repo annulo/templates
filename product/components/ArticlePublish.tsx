@@ -12,7 +12,7 @@ import RunButton from './RunButton'
 import { fileSrc } from '../lib/files'
 import SchedulePopover, { ScheduledLine } from './SchedulePopover'
 import { TYPE_META, typeOf } from './ArticleTypes'
-import { Badge, Button, Dialog, Notice, cx, fmtTime, toast } from './ui'
+import { Badge, Button, Dialog, Notice, cx, fmtTime, inputCls, toast } from './ui'
 import DateTimeField from './DateTimePicker'
 import { enqueue, reveal, stop, usePublishQueue, type PublishJob } from '../lib/publishQueue'
 import WatchControls from './WatchControls'
@@ -134,6 +134,11 @@ export function PublishDialog({ open, ctx, article, posts, pubs, onClose, onRewr
     : ch.login_status === 'expired' ? tr('article.pub_expired') : ''
   const usable = accounts.filter((ch) => !blocked(ch))
   const eligiblePicked = picked.filter(id => usable.some(ch => ch.id === id))
+  const hasJuejin = t === 'article' && usable.some(ch => ch.type === 'juejin' && eligiblePicked.includes(ch.id))
+  const [category, setCategory] = useState('')
+  useEffect(() => {
+    if (open) setCategory(article.category || posts.find(p => accounts.some(ch => ch.id === p.channel_id && ch.type === 'juejin'))?.category || '')
+  }, [open, article.id])
   const unsupported = accounts.filter((ch) => !takes(ch))
   const toggle = (id: string) => setPicked((l) => l.includes(id) ? l.filter((x) => x !== id) : [...l, id])
 
@@ -145,7 +150,7 @@ export function PublishDialog({ open, ctx, article, posts, pubs, onClose, onRewr
     const ts = when === 'later' ? Date.parse(at) : 0
     if (when === 'later' && !(ts > Date.now())) { setError(tr('versions.future_time')); setRunning(false); return }
     try {
-      const r = await runLocal<{ ready: { channel_id: string; post_id?: string; publisher?: string }[]; problems: { channel_id: string; problems: string[] }[] }>('publish.prepare', { article_id: article.id, channel_ids: eligiblePicked, ...(ts ? { scheduled_at: new Date(ts).toISOString() } : {}) })
+      const r = await runLocal<{ ready: { channel_id: string; post_id?: string; publisher?: string }[]; problems: { channel_id: string; problems: string[] }[] }>('publish.prepare', { article_id: article.id, channel_ids: eligiblePicked, ...(hasJuejin ? { juejin_category: category.trim() } : {}), ...(ts ? { scheduled_at: new Date(ts).toISOString() } : {}) })
       const name = (id: string) => accounts.find((c) => c.id === id)?.name ?? ''
       if (!ts && r.ready.length) enqueue(r.ready.map((p) => ({ article_id: article.id, article_title: article.title, channel_id: p.channel_id, channel_name: name(p.channel_id), post_id: p.post_id, publisher: p.publisher })))
       if (r.ready.length) toast(ts ? tr('article.pub_scheduled_toast', { n: r.ready.length }) : tr('article.pub_started_toast', { n: r.ready.length }))
@@ -184,13 +189,17 @@ export function PublishDialog({ open, ctx, article, posts, pubs, onClose, onRewr
 
   return <Dialog open={open} onClose={onClose} title={tr('article.pub_title', { type: TYPE_META[t].label })} width={580} footer={<>
     <Button variant="ghost" size="sm" onClick={onClose}>{Object.keys(result).length ? tr('common.close') : tr('common.cancel')}</Button>
-    <Button fn="publish.prepare" size="sm" disabled={running || !eligiblePicked.length} onClick={go}>{running ? <Loader2 className="animate-spin" /> : <Send />}{when === 'later' ? tr('article.pub_schedule_go', { n: eligiblePicked.length }) : tr('article.pub_go', { n: eligiblePicked.length })}</Button>
+    <Button fn="publish.prepare" size="sm" disabled={running || !eligiblePicked.length || (hasJuejin && !category.trim())} onClick={go}>{running ? <Loader2 className="animate-spin" /> : <Send />}{when === 'later' ? tr('article.pub_schedule_go', { n: eligiblePicked.length }) : tr('article.pub_go', { n: eligiblePicked.length })}</Button>
   </>}>
     <div className="space-y-4">
       {!accounts.length ? <Notice>{tr('versions.no_channels')}<button type="button" className="ml-1 cursor-pointer text-primary-text hover:underline" onClick={() => { onClose(); ctx.go('channels') }}>{tr('versions.go_add', { name: tr('nav.channels') })}</button></Notice> : <>
         <p className="text-sm text-muted-foreground">{tr(scope ? 'article.pub_hint_' + scope : 'article.pub_hint')}</p>
         {targetAccountId && <Notice>{tr('article.pub_target_account', {name:targetAccount?.name || tr('article.pub_target_missing')})}</Notice>}
         <div className="max-h-80 space-y-1 overflow-y-auto">{[...usable, ...accounts.filter((ch) => !usable.includes(ch))].map(row)}</div>
+        {hasJuejin && <label className="block space-y-1 text-sm">
+          <span>{tr('meta.platform.juejin.category')}</span>
+          <input className={inputCls} required value={category} disabled={running} placeholder={tr('meta.platform.juejin.category_hint')} onChange={e => setCategory(e.target.value)} />
+        </label>}
         {scoreShown && aiScore && <div className="space-y-2">
           <p className="flex items-center gap-2 text-sm">{tr('aeo.publish_line', { grade: aiScore.grade, score: aiScore.score })}<AiScoreBadge r={aiScore} /></p>
           {(aiScore.grade === 'D' || aiScore.grade === 'F') && <Notice>{tr('aeo.publish_low')}</Notice>}

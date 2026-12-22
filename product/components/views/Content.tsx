@@ -718,7 +718,7 @@ export function ArticleDetail({ ctx, a, all, posts, pubs, focus, displayStatus, 
                 </div>
               </Notice>
             )}
-            <ArticleEditor type={type} draft={draft} setDraft={setDraft} editorKey={editorKey} onUploadingChange={setUploadingCover} />
+            <ArticleEditor social={publishScope === 'social'} type={type} draft={draft} setDraft={setDraft} editorKey={editorKey} onUploadingChange={setUploadingCover} />
           </div>
         ) : (
           // 看的时候加一圈边框，内边距和编辑器的正文一样（px-5 py-4），切到修改时正文不跳；改的时候不要这圈

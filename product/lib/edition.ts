@@ -67,6 +67,8 @@ export const CHANNELS: ChannelType[] = [
   "wordpress",
   "xiaohongshu",
   "douyin",
+  "zhihu",
+  "juejin",
   "x",
   "facebook",
   "instagram",

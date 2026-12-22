@@ -62,7 +62,7 @@
       },
       "category": {
         "type": "string",
-        "description": "视频的分区（B 站投稿要选）"
+        "description": "视频的分区（B 站）或长文分类（掘金）"
       },
       "source_id": {
         "type": "string",
@@ -78,7 +78,7 @@
       },
       "manual_posts": {
         "type": "string",
-        "description": "用户手动登记的发布（小红书、抖音、视频号、公众号这些没法自动发、自己发的），JSON 数组 [{ id, platform, name?, url?, published_at }]：platform 是 xiaohongshu / douyin / wechat_channels / wechat_mp / bilibili / zhihu / weibo / kuaishou / x / instagram / threads / youtube / tiktok / facebook / linkedin / other（other 时 name 是平台名）。只记发到了哪、链接、时间，不采集数据；有一条就算在自媒体发出去了。页面 components/ManualPublish.tsx 写"
+        "description": "用户手动登记的发布（小红书、抖音、视频号、公众号这些没法自动发、自己发的），JSON 数组 [{ id, platform, name?, url?, published_at }]：platform 是 xiaohongshu / douyin / wechat_channels / wechat_mp / bilibili / zhihu / juejin / weibo / kuaishou / x / instagram / threads / youtube / tiktok / facebook / linkedin / other（other 时 name 是平台名）。只记发到了哪、链接、时间，不采集数据；有一条就算在自媒体发出去了。页面 components/ManualPublish.tsx 写"
       },
       "manual_status": {
         "type": "string",

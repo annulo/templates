@@ -1,3 +1,7 @@
+- version: 0.50.0
+  zh: "产品运营支持连接知乎和掘金账号，一篇 Markdown 长文可带配图和封面同时发布或排期。"
+  en: "Connect Zhihu and Juejin accounts to publish or schedule one Markdown article with images and a cover on both platforms."
+
 - version: 0.49.2
   zh: "网站检查只检查官网，避免把交付后台的禁止收录等设置误报为问题。"
   en: "Website checks now use the public site and skip the delivery console, avoiding false indexing warnings."
