@@ -1,3 +1,7 @@
+- version: 0.51.3
+  zh: "所有弹窗右上角加上关闭按钮。"
+  en: "All dialogs now have a close button in the top-right corner."
+
 - version: 0.51.2
   zh: "修复落地页网址少了 www 时，复查查不到 Google 搜索数据、被误判为没变好的问题。"
   en: "Fix landing page reviews finding no Google Search data when the saved URL was missing www."
