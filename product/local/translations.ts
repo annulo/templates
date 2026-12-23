@@ -64,7 +64,13 @@ export async function context(input: { article_id: string; locales?: string[] | 
   }
 }
 
-export async function save(input: { article_id: string; locale: string; title: string; body: string; summary?: string; keywords?: string }, ctx: any) {
+type TranslationInput = { article_id: string; locale: string; title: string; body: string; summary?: string; keywords?: string }
+
+export async function save(input: TranslationInput, ctx: any) {
+  return storeTranslation(input, ctx, false)
+}
+
+async function storeTranslation(input: TranslationInput, ctx: any, manual: boolean) {
   const a = articleOf(ctx, input?.article_id)
   const sites = await multilingualSites(ctx)
   const all = unionLocales(sites)
@@ -80,11 +86,17 @@ export async function save(input: { article_id: string; locale: string; title: s
   const have = new Set(imagesOf(ctx, body))
   const missing = imagesOf(ctx, a.body ?? '').filter((src) => !have.has(src))
   if (missing.length) throw new Error(L(ctx, `正文里少了原文的图片：${missing.slice(0, 3).join('、')}。HTML 结构、图片和链接照原文保留，只翻文字`, `The body is missing images from the original: ${missing.slice(0, 3).join(', ')}. Keep the HTML structure, images and links; only translate the text`))
-  const row: Record<string, unknown> = { article_id: a.id, locale, title, body, summary: text(input.summary), keywords: text(input.keywords), source_hash: sourceHash(a), status: 'draft', updated_at: now() }
-  if (ctx.chat_id) row.chat_id = String(ctx.chat_id)
+  const row: Record<string, unknown> = { article_id: a.id, locale, title, body, summary: text(input.summary), keywords: text(input.keywords), source_hash: sourceHash(a), status: manual ? 'ready' : 'draft', updated_at: now() }
+  if (!manual && ctx.chat_id) row.chat_id = String(ctx.chat_id)
   const prev = rowsOf(ctx, a.id).find((r) => normLocale(r.locale) === locale)
+  if (manual && prev) throw new Error(L(ctx, '已有该语言的译文，请刷新后编辑', 'This translation already exists. Refresh to edit it.'))
   const saved = prev ? (ctx.db.update('article_translations', prev.id, row), { ...prev, ...row }) : ctx.db.insert('article_translations', { ...row, created_at: now() })
   return { id: saved.id, article_id: a.id, locale, link: `/?view=content&article=${a.id}` }
+}
+
+// 人工新增也要检查原文语言、标题和图片，保存后按手工编辑的译文处理。
+export async function manual(input: TranslationInput, ctx: any) {
+  return storeTranslation(input, ctx, true)
 }
 
 export function update(input: { id: string; title?: string; summary?: string; body?: string; keywords?: string; confirm?: boolean }, ctx: any) {

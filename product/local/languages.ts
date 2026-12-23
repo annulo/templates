@@ -7,6 +7,7 @@
 //                                             各语言发上去的网址。还没读过语言的 creght 站点先读一次
 //   languages.setLang({ article_id, lang })   改文章的原文语言
 
+import { localePlan } from './_publish'
 import { L } from './_i18n'
 import { articleLang, multilingualSites, normLocale, parseLocales, readSiteLocales, sourceHash, unionLocales } from './_locales'
 
@@ -43,7 +44,8 @@ export async function article(input: { article_id: string }, ctx: any) {
   const hash = sourceHash(a)
   const rows = ctx.db.query('article_translations', { where: { article_id: a.id }, limit: 100 }).list as any[]
   const pubs = ctx.db.query('publications', { where: { article_id: a.id }, limit: 50 }).list as any[]
-  const states = all.locales.map((locale) => {
+  const locales = all.locales.includes(lang) ? all.locales : [lang, ...all.locales]
+  const states = locales.map((locale) => {
     if (locale === lang) return { locale, state: 'source' as LocaleState }
     const t = rows.find((r) => normLocale(r.locale) === locale)
     if (!t) return { locale, state: 'none' as LocaleState }
@@ -53,7 +55,7 @@ export async function article(input: { article_id: string }, ctx: any) {
   return {
     lang,
     article_lang: a.lang ?? '',
-    locales: all.locales,
+    locales,
     default_locale: all.default_locale,
     sites: sites.map(({ ch, site }) => {
       const p = pubs.find((x) => x.channel_id === ch.id)
@@ -76,3 +78,19 @@ export function setLang(input: { article_id: string; lang: string }, ctx: any) {
   return { article_id: a.id, lang }
 }
 
+
+// 发布弹窗沿用实际发布的选取规则，不上传图片、不调用网站发布脚本。
+export async function preview(input: {article_id: string}, ctx: any) {
+  const a = ctx.db.get('articles', input.article_id)
+  if (!a) throw new Error(L(ctx, '没有这篇文章', 'Article not found'))
+  const sites = await multilingualSites(ctx)
+  return sites.map(({ch, site}) => {
+    try {
+      const plan = localePlan(ctx, a, ch)!
+      const included = [site.default_locale, ...plan.others]
+      return {id: ch.id, included, excluded: site.locales.filter(l => !included.includes(l))}
+    } catch (e: any) {
+      return {id: ch.id, error: String(e?.message ?? e)}
+    }
+  })
+}

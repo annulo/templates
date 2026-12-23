@@ -22,7 +22,7 @@ import { fileSrc } from '../lib/files'
 const imgSrc = (u: string) => fileSrc(u)
 
 // 一篇文章的编辑框和阅读视图，按文章类型显示字段（local/_types.ts）：
-//   长文：标题、摘要、封面（发网站用，空的用正文第一张图）、富文本正文（图在正文里）；图文笔记：标题、纯文字正文、一组配图、封面大字；视频：标题、视频、简介、分区。都有话题。
+//   长文：标题、摘要、封面（发网站用，留空不自动取正文图片）、富文本正文（图在正文里）；图文笔记：标题、纯文字正文、一组配图、封面大字；视频：标题、视频、简介、分区。都有话题。
 
 export type ArticleDraft = { title: string; summary: string; body: string; tags: string; images: string[]; cover: string; cover_text: string; video: string; video_cover: string; category: string }
 
@@ -50,6 +50,7 @@ export function ArticleEditor({ type, draft, setDraft, editorKey, onUploadingCha
   const set = <K extends keyof ArticleDraft>(k: K, v: ArticleDraft[K]) => setDraft((d) => ({ ...d, [k]: v }))
   // 新建社媒长文直接存 Markdown。已有富文本继续用原编辑器，输入时不根据首字符切换。
   const [markdown] = useState(() => type === 'article' && social && typePlatforms('article').includes('juejin') && !/^\s*</.test(draft.body))
+  const [showCover, setShowCover] = useState(false)
   const imagesMax = maxOf('post', (f) => f.images)
   const tagsMax = maxOf(type, (f) => f.tags)
   const hasCategory = type === 'video' && typePlatforms('video').some((p) => fieldsFor(p, 'video')!.category)
@@ -58,7 +59,8 @@ export function ArticleEditor({ type, draft, setDraft, editorKey, onUploadingCha
     <input value={draft.title} onChange={(e) => set('title', e.target.value)} placeholder={tr('content.title_ph')} aria-label={tr('social.f_title')} className={cx(inputCls, 'h-11 text-lg font-semibold')} />
     {type === 'article' && <>
       <textarea value={draft.summary} onChange={(e) => set('summary', e.target.value)} rows={2} aria-label={tr('content.new_summary')} placeholder={tr('content.summary_ph')} className={cx(inputCls, 'py-2')} />
-      <VideoCoverField paste={!markdown} value={draft.cover} onChange={(v) => set('cover', v)} onUploadingChange={onUploadingChange} label={tr('article.cover')} hint={tr('article.article_cover_hint')} />
+      {social || draft.cover || showCover ? <VideoCoverField paste={!markdown} value={draft.cover} onChange={(v) => set('cover', v)} onUploadingChange={onUploadingChange} label={tr('article.cover')} hint={tr('article.article_cover_hint')} />
+        : <button type="button" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" onClick={() => setShowCover(true)}><Plus className="size-4" />{tr('article.add_cover')}</button>}
       {markdown ? <>
         <Field label="Markdown" hint={tr('social.f_title') + ' · ' + limitLine('article', f => f.titleMax)}>
           <textarea className={cx(inputCls, 'min-h-80 resize-y py-3 font-mono leading-relaxed')} aria-label="Markdown" value={draft.body} onChange={e => set('body', e.target.value)} />

@@ -54,7 +54,7 @@
       },
       "cover": {
         "type": "string",
-        "description": "长文的封面图（资料库里的图片地址）：发到网站时当文章封面（列表缩略图、分享卡片）；空的用正文第一张图。图文笔记的封面是 images 第一张，视频的是 video_cover"
+        "description": "长文的封面图（资料库里的图片地址）：发到网站时当文章封面（列表缩略图、分享卡片）；留空不自动取正文图片。图文笔记的封面是 images 第一张，视频的是 video_cover"
       },
       "cover_text": {
         "type": "string",

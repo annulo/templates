@@ -1,3 +1,7 @@
+- version: 0.51.0
+  zh: "网站文章封面可选。新建时可选择原文和翻译语言，正文上方能手动补译，发布前可核对语言。"
+  en: "Website article covers are optional. Review languages before publishing and add translations above the article. Choose the original and target languages when creating an article."
+
 - version: 0.50.0
   zh: "产品运营支持连接知乎和掘金账号，一篇 Markdown 长文可带配图和封面同时发布或排期。"
   en: "Connect Zhihu and Juejin accounts to publish or schedule one Markdown article with images and a cover on both platforms."

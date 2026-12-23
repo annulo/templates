@@ -1,3 +1,4 @@
+import { sourceLocale } from './_locales'
 import { L } from './_i18n'
 import { profile, projectBrief } from './_ai'
 import { contents } from './_creght'
@@ -216,7 +217,7 @@ function limitsOf(ctx: any, t: ArticleType) {
 }
 
 const TYPE_NOTE: Record<ArticleType, string> = {
-  article: '长文：body 是 HTML（<h2> <h3> <p> <ul> <ol> <li> <blockquote> <strong> <a> <img>），图片插在正文里；网站和知乎发它；cover 是封面（可选，资料库里的图片地址：发到网站当文章封面，不填用正文第一张图）',
+  article: '长文：body 是 HTML（<h2> <h3> <p> <ul> <ol> <li> <blockquote> <strong> <a> <img>），图片插在正文里；网站和知乎发它；cover 是封面（可选，资料库里的图片地址：发到网站当文章封面，留空不自动取正文图片）',
   post: '图文笔记：body 是纯文字（不要 HTML、不要 Markdown 标记，可以用换行和 emoji），配图单独放在 images 数组（顺序就是轮播顺序，第一张是封面）',
   video: '视频：body 是视频简介（纯文字），视频放在 video（资料库视频的地址）；视频本身由用户提供，没有就留空、提醒用户补',
 }
@@ -314,7 +315,7 @@ export async function context(input: { topic_id?: string; subject?: string; type
 }
 
 type Fields = { title?: string; summary?: string; slug?: string; keywords?: string; body?: string; tags?: string[]; images?: string[]; cover?: string; cover_text?: string; video?: string; video_cover?: string; category?: string }
-type SaveInput = Fields & { type?: string; topic_id?: string; source_id?: string; channel_id?: string; playbook_id?: string; title: string; body: string; evidence_id?: string; workspace?: string; target_account_id?: string }
+type SaveInput = Fields & { lang?: string; type?: string; topic_id?: string; source_id?: string; channel_id?: string; playbook_id?: string; title: string; body: string; evidence_id?: string; workspace?: string; target_account_id?: string }
 
 const cleanSlug = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
 // 资料库里的图：网址、离线上传的 /_annulo/uploaded/…、AI 做的本机文件 local:<name>（发布时 b.upload 直接认）
@@ -381,8 +382,12 @@ export function save(input: SaveInput, ctx: any) {
     : topic?.workspace || (topic?.target_platform === 'website' ? 'website' : topic?.target_platform ? 'social' : '') || source?.workspace || ''
   // 选题上的运营主题关联（产品运营）：有值的跟着记到文章上
   const links = Object.fromEntries(['campaign_id', 'opportunity_id', 'product_id', 'target_platform', 'account_role_key', 'marketing_plan_id', 'plan_key'].map((k) => [k, topic?.[k]]).filter(([, v]) => v))
+  const lang = t === 'article' && workspace !== 'social'
+    ? sourceLocale(input.lang) || sourceLocale(source?.lang) || sourceLocale(json<any>(topic?.brief, {})?.language)
+    : ''
   const article = existing || ctx.db.insert('articles', {
     ...f,
+    ...(lang ? { lang } : {}),
     type: t,
     channel_id: input.channel_id ?? '',
     ...(workspace ? { workspace } : {}),

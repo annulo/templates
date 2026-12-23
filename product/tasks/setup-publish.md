@@ -41,7 +41,7 @@ creght content list --site_id=<site_ref> --collection=<集合> --limit 3   # 已
 照 `local/_publish.ts` 开头的例子写，外面用 `publishTo` 包一层（发布状态、发布记录、效果追踪它都管了）。能用的：
 `slugOf(a)`、`markdown(ctx, html)`、`plainText(ctx, html)`、`imagesIn(ctx, html)`、`today()`、`creght.create / update / contents`、`wp(ctx, ch, path, { method, body })`。
 
-- **封面用 `a.cover`**：文章设了封面就是它，没设是正文第一张图，都已经是网站上的地址（没有图时是空的）。CMS 有封面字段就填 `a.cover`，不要自己从正文里挑；WordPress 的特色图片要媒体 id，按地址到 `/wp/v2/media` 查到 id 再填 `featured_media`。
+- **封面用 `a.cover`**：封面可选，有值才写入 CMS。留空时省略该字段，更新时保留网站已有封面，不从正文里挑图；WordPress 的特色图片要媒体 id，按地址到 `/wp/v2/media` 查到 id 再填 `featured_media`。
   脚本不读 `a.cover` 的话，文章设了封面却没用上，发布记录上会提醒用户让你更新脚本（`note` 里就是这句提醒时，照这条改）；
 
 - CMS 里每个**必填**字段都要有值；文章里没有对应内容的（比如必填的封面而文章里没有图），**抛出一句说清楚的错**（缺什么、怎么补），不要编一个值填进去；
@@ -74,7 +74,7 @@ annulo push -m '配置「<网站名>」的文章发布'
 
 `languages.read` 读这个网站开了哪些语言（WordPress 网站不用跑）：开了多种语言的，文章页上会出现各语言的译文，发布时一起发。
 
-`note` 会显示在网站页面上，用用户看得懂的话写，比如「发到 posts 集合；标题、摘要、正文（Markdown）、封面（文章设的封面，没设用正文第一张图）；地址 /blog/<slug>」。
+`note` 会显示在网站页面上，用用户看得懂的话写，比如「发到 posts 集合；标题、摘要、正文（Markdown）、封面（可选）；地址 /blog/<slug>」。
 
 ## 6. 回复用户
 

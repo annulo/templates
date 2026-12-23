@@ -42,6 +42,58 @@ function matchLoc(locales: string[], v: unknown): string {
   }
   return ''
 }
+type LanguageChannel = { id: string; type: string; locales?: string; default_locale?: string; locales_read_at?: string }
+
+export function useWritingLanguages(channel: LanguageChannel | undefined, brief: WritingBrief) {
+  const id = channel?.type === 'creght_site' ? channel.id : ''
+  const [result, setResult] = useState<{id: string; locales?: string[]; default_locale?: string; error?: string} | null>(null)
+  const known = !!channel?.locales
+  const [force, setForce] = useState('')
+  const reading = !!id && (!known || force === id)
+  useEffect(() => {
+    if (!reading || result?.id === id) return
+    let live = true
+    runLocal<{locales: string[]; default_locale: string}>('languages.read', {channel_id: id})
+      .then(data => { if (live) setResult({...data, id}) })
+      .catch(e => { if (live) setResult({id, error: String(e?.message ?? e)}) })
+    return () => { live = false }
+  }, [id, reading, result])
+  const current = result?.id === id ? result : null
+  const locales = id ? parseLocs(current?.locales ?? channel?.locales) : []
+  const def = matchLoc(locales, current?.default_locale || channel?.default_locale) || locales[0]
+  const site = locales.length > 1 ? { locales, def } : null
+  const srcLang = matchLoc(locales, brief.language) || def || ''
+  const targets = (Array.isArray(brief.translate_locales) ? brief.translate_locales : locales).filter(l => locales.includes(l) && l !== srcLang)
+  const refresh = () => { setResult(null); setForce(id) }
+  return {site, srcLang, targets, pending: reading && !current, readError: current?.error, refresh}
+}
+
+export function WritingLanguages({site, srcLang, targets, brief, setBrief}: {site: SiteLangs; srcLang: string; targets: string[]; brief: WritingBrief; setBrief: (b: WritingBrief) => void}) {
+  return (
+    <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3.5">
+      <div>
+        <Label>{r('lang_source')}</Label>
+        <div className="flex flex-wrap gap-1.5">
+          {site.locales.map((l) => <button key={l} type="button" aria-pressed={l === srcLang} onClick={() => setBrief({ ...brief, language: l, translate_locales: [...new Set([...targets, ...(targets.includes(l) ? [srcLang] : [])])].filter((x) => x && x !== l) })}
+            className={cx('cursor-pointer rounded-md border px-2.5 py-1 text-xs', l === srcLang ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background hover:border-foreground/30')}>{localeName(l)}</button>)}
+        </div>
+      </div>
+      <div>
+        <Label hint={r('translate_hint')}>{r('translate_to')}</Label>
+        <div className="flex flex-wrap gap-1.5">
+          {site.locales.filter((l) => l !== srcLang).map((l) => {
+            const on = targets.includes(l)
+            return <button key={l} type="button" aria-pressed={on} onClick={() => setBrief({ ...brief, translate_locales: on ? targets.filter((x) => x !== l) : [...targets, l] })}
+              className={cx('inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs', on ? 'border-primary/40 bg-primary/10 font-medium text-primary-text' : 'border-border bg-background text-muted-foreground hover:border-foreground/30')}>
+              <span className={cx('flex size-3.5 items-center justify-center rounded-sm border', on ? 'border-primary bg-primary text-primary-foreground' : 'border-foreground/25')}>{on && <Check className="size-2.5" />}</span>{localeName(l)}
+            </button>
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 const joinNames = (l: string[]) => l.map(localeName).join(isEn() ? ', ' : '、')
 
 type OutlineAI = { task: Task; setTask: (t: Task) => void; input: () => Promise<unknown>; onFinished: () => void; chatId?: string }
@@ -99,7 +151,7 @@ function relevance(p: Product, title: string, keywords: string[]) {
  *  translate：写文章任务会不会「写完翻译」（自媒体的写文章任务没有这一步，传 false 就不显示语言选项） */
 export function WritingBriefPage({ ctx, topic, onClose, onChanged, onWrite, header, defaults, translate = true }: { ctx: Ctx; topic: Topic; onClose: () => void; onChanged: () => void; onWrite: () => void; header?: ReactNode; defaults?: Partial<WritingBrief>; translate?: boolean }) {
   const [draft, setDraft] = useState<Draft>({ title: topic.title, angle: topic.angle || '', keywords: topic.keywords || '' })
-  const [brief, setBrief] = useState<WritingBrief>(() => parse(topic.brief, { language: 'English', channels: 'Website, LinkedIn', product_ids: [], ...defaults }))
+  const [brief, setBrief] = useState<WritingBrief>(() => parse(topic.brief, { language: translate ? '' : 'English', channels: 'Website, LinkedIn', product_ids: [], ...defaults }))
   const [sections, setSections] = useState<BriefSection[]>(() => sectionsFrom(parse(topic.brief, {} as WritingBrief)))
   const [products, setProducts] = useState<Product[] | null>([]) // null：这个模板没有产品表（自媒体），没有「关联产品」这一步
   const [step, setStep] = useState<StepId>('what')
@@ -107,26 +159,16 @@ export function WritingBriefPage({ ctx, topic, onClose, onChanged, onWrite, head
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [busy, setBusy] = useState(false)
   useEffect(() => { dbList('products').then((p) => setProducts(p.filter((x) => x.status !== 'hidden'))).catch(() => setProducts(null)) }, [])
-  // 多语言网站：选题定了发哪个网站用它，没定用第一个开了多语言的
-  const [site, setSite] = useState<SiteLangs | null>(null)
-  useEffect(() => {
-    if (!translate) return
-    dbList('channels').then((list) => {
-      const multi = (list as any[]).filter((c) => c.type === 'creght_site').map((c) => ({ c, l: parseLocs(c.locales) })).filter((x) => x.l.length > 1)
-      const pick = multi.find((x) => x.c.id === (topic as { target_account_id?: string }).target_account_id) ?? multi[0]
-      if (pick) setSite({ locales: pick.l, def: matchLoc(pick.l, pick.c.default_locale) || pick.l[0] })
-    }).catch(() => {})
-  }, [])
-  const srcLang = site ? matchLoc(site.locales, brief.language) || site.def : ''
-  // 没选过：默认网站的其余语言都翻
-  const targets = site ? (brief.translate_locales ?? site.locales).filter((l) => site.locales.includes(l) && l !== srcLang) : []
-
+  const target = (topic as { target_account_id?: string }).target_account_id
+  const websites = ctx.channels.filter(isPublishSite)
+  const account = translate ? websites.find(c => c.id === target) ?? (!target && websites.length === 1 ? websites[0] : undefined) : undefined
+  const {site, srcLang, targets, pending, readError, refresh} = useWritingLanguages(account, brief)
   const steps: StepId[] = products ? ['what', 'products', 'outline', 'review'] : ['what', 'outline', 'review']
   const index = Math.max(0, steps.indexOf(step))
   const picked = (brief.product_ids || []).map((id) => products?.find((p) => p.id === id)).filter(Boolean) as Product[]
 
   // 改了就存（停手 0.8 秒后）；标题空着不存，content.saveBrief 会拒绝
-  const payload = () => ({ topic_id: topic.id, ...draft, brief: { ...brief, ...(site ? { language: brief.language || srcLang, translate_locales: targets } : {}), sections: sections.filter((s) => s.heading.trim() || s.note?.trim()), outline: outlineText(sections, products || []) } })
+  const payload = () => ({ topic_id: topic.id, ...draft, brief: { ...brief, ...(srcLang ? { language: srcLang, translate_locales: targets } : {}), sections: sections.filter((s) => s.heading.trim() || s.note?.trim()), outline: outlineText(sections, products || []) } })
   // 只看不改不写：和上次存的（打开时就是选题原样）一样就不存
   const snapshot = () => JSON.stringify([draft, brief, sections])
   const lastSaved = useRef(snapshot())
@@ -159,6 +201,7 @@ export function WritingBriefPage({ ctx, topic, onClose, onChanged, onWrite, head
   const finish = async (write: boolean) => {
     setBusy(true)
     try {
+      if (write && pending) return false
       if ((write || snapshot() !== lastSaved.current) && !(await save())) return false
       onChanged(); onClose()
       if (write) onWrite()
@@ -219,6 +262,8 @@ export function WritingBriefPage({ ctx, topic, onClose, onChanged, onWrite, head
         <div className="min-w-0 space-y-4">
           {step === 'what' && <WhatStep ctx={ctx} topic={topic} draft={draft} setDraft={setDraft} brief={brief} setBrief={setBrief} />}
           {step === 'products' && products && <ProductsStep products={products} draft={draft} ids={brief.product_ids || []} setIds={(ids) => { setBrief({ ...brief, product_ids: ids }); setSections(sections.map((s) => ({ ...s, product_ids: (s.product_ids || []).filter((id) => ids.includes(id)) }))) }} />}
+          {pending && <Notice>{tr('langs.reading')}</Notice>}
+          {readError && <Notice tone="error">{readError} <Button size="sm" variant="outline" onClick={refresh}>{tr('langs.reread')}</Button></Notice>}
           {step === 'outline' && <OutlineStep ai={outlineAI} site={site} srcLang={srcLang} targets={targets} sections={sections} setSections={setSections} picked={picked} brief={brief} setBrief={setBrief} />}
           {step === 'review' && <ReviewStep srcLang={srcLang} targets={targets} draft={draft} brief={brief} sections={sections} picked={picked} hasProducts={!!products} go={go} />}
         </div>
@@ -489,30 +534,7 @@ function OutlineStep({ ai, site, srcLang, targets, sections, setSections, picked
         {(['cta', 'gaps'] as const).map((key) => <label key={key} className="block"><Label hint={key === 'gaps' ? r('gaps_hint') : undefined}>{r('brief_' + key)}</Label><textarea aria-label={r('brief_' + key)} rows={3} value={brief[key] || ''} onChange={(e) => setBrief({ ...brief, [key]: e.target.value })} className={cx(inputCls, 'resize-none py-2 leading-relaxed')} /></label>)}
         {(site ? ['channels'] as const : ['language', 'channels'] as const).map((key) => <label key={key} className="block"><Label>{r('brief_' + key)}</Label><input aria-label={r('brief_' + key)} value={brief[key] || ''} onChange={(e) => setBrief({ ...brief, [key]: e.target.value })} className={cx(inputCls, 'h-9')} /></label>)}
       </div>
-      {/* 多语言网站：原文用哪种语言写，写完接着翻成哪几种（发布时一起发到网站的各语言版本） */}
-      {site && (
-        <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3.5">
-          <div>
-            <Label>{r('lang_source')}</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {site.locales.map((l) => <button key={l} type="button" aria-pressed={l === srcLang} onClick={() => setBrief({ ...brief, language: l, translate_locales: [...new Set([...targets, srcLang])].filter((x) => x && x !== l) })}
-                className={cx('cursor-pointer rounded-md border px-2.5 py-1 text-xs', l === srcLang ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background hover:border-foreground/30')}>{localeName(l)}</button>)}
-            </div>
-          </div>
-          <div>
-            <Label hint={r('translate_hint')}>{r('translate_to')}</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {site.locales.filter((l) => l !== srcLang).map((l) => {
-                const on = targets.includes(l)
-                return <button key={l} type="button" aria-pressed={on} onClick={() => setBrief({ ...brief, translate_locales: on ? targets.filter((x) => x !== l) : [...targets, l] })}
-                  className={cx('inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs', on ? 'border-primary/40 bg-primary/10 font-medium text-primary-text' : 'border-border bg-background text-muted-foreground hover:border-foreground/30')}>
-                  <span className={cx('flex size-3.5 items-center justify-center rounded-sm border', on ? 'border-primary bg-primary text-primary-foreground' : 'border-foreground/25')}>{on && <Check className="size-2.5" />}</span>{localeName(l)}
-                </button>
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      {site && <WritingLanguages site={site} srcLang={srcLang} targets={targets} brief={brief} setBrief={setBrief} />}
     </Card>
   </>
 }

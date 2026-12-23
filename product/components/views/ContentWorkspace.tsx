@@ -2,7 +2,8 @@ import PlatformLink from '../PlatformLink'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ArrowUpRight, ClipboardList, Link2, Loader, NotebookPen, Plus, Search as SearchIcon, Sparkles } from 'lucide-react'
 import { ArticleDetail, RowMore, removeArticle } from './Content'
-import { WritingBriefPage } from '../ContentEvidence'
+import { localeName } from '../ArticleLanguages'
+import { WritingBriefPage, WritingLanguages, useWritingLanguages } from '../ContentEvidence'
 import SocialCreate, { socialOf } from '../SocialCreate'
 import SocialWorkspace from './SocialWorkspace'
 import { TypeBadge, TypePicker, type ArticleType } from '../ArticleTypes'
@@ -16,7 +17,7 @@ import { Button, Dialog, Field, Notice, PageHeader, Skeleton, cx, inputCls, toas
 import Select from '../Select'
 import VideoField from '../VideoField'
 import { contentEntries, entryAccountIds, entryMetrics, legacyContentWorkspace, type ContentData, type ContentEntry, type ContentStage, type ContentWorkspace } from '../../lib/contentWorkspace'
-import { dbCreate, dbPatch, isPublishSite, isSite, runLocal } from '../../lib/shuttle'
+import { dbCreate, dbPatch, isPublishSite, isSite, runLocal, type WritingBrief } from '../../lib/shuttle'
 import { isEn, tr } from '../../lib/i18n'
 import { CONTENT_ORIGINS, contentOrigins, type ContentOrigin } from '../../lib/origins'
 import type { Ctx } from './types'
@@ -58,7 +59,7 @@ function useContentData(rev: unknown) {
   useEffect(reload, [reload, rev])
   return { data, error, reload }
 }
-type NewContent = { title: string; angle: string; type: ArticleType; account: string; topic?: any; savedId?: string; record?: boolean; body?: string; video?: string; stage?: 'draft' | 'published'; link?: string }
+type NewContent = { brief?: WritingBrief; title: string; angle: string; type: ArticleType; account: string; topic?: any; savedId?: string; record?: boolean; body?: string; video?: string; stage?: 'draft' | 'published'; link?: string }
 
 /**
  * 网站文章 / 社媒内容：同一份文章、选题表按工作区分开看（lib/contentWorkspace.ts 判断归属），新建、发布都只在所属工作区。
@@ -92,6 +93,8 @@ export default function ContentWorkspace({ ctx, params, setParam: updateParam, w
   const [rewrite, setRewrite] = useState<any>(null), [assignment, setAssignment] = useState<ContentEntry | null>(null), [assignmentScope, setAssignmentScope] = useState<ContentWorkspace>(workspace)
   const writer = useTask('write-article', reload), rewriter = useTask(REWRITE_TASK, reload)
   const accounts = ctx.channels.filter(c => workspace === 'website' ? isPublishSite(c) : !isSite(c))
+  const writingSite = workspace === 'website' && form ? accounts.find(c => c.id === form.account) : undefined
+  const languages = useWritingLanguages(writingSite, form?.brief || {})
   // 社媒内容的数据挂在每一行上（各账号累计 + 近 7 天涨了多少），可以按数据排
   const metrics = new Map(workspace === 'social' && data ? entries.map(e => [e.key, entryMetrics(e, data)] as const) : [])
   const sort = workspace === 'social' && ['views', 'gain'].includes(params.sort) ? params.sort : 'recent'
@@ -107,7 +110,9 @@ export default function ContentWorkspace({ ctx, params, setParam: updateParam, w
   const visible = new Set(groupRows(rows, stage === 'all' && sort === 'recent').flatMap(g => g.rows).slice(0, shown).map(e => e.key))
   const openNew = (topic?: any) => {
     setSaveError('')
-    setForm({ title: topic?.title || '', angle: topic?.angle || '', type: workspace === 'website' ? 'article' : topic?.content_type || 'post', account: topic?.target_account_id || params.account || '', topic })
+    let brief: WritingBrief = {}
+    try { brief = JSON.parse(topic?.brief || '{}') || {} } catch {}
+    setForm({ brief, title: topic?.title || '', angle: topic?.angle || '', type: workspace === 'website' ? 'article' : topic?.content_type || 'post', account: topic?.target_account_id || params.account || (workspace === 'website' && accounts.length === 1 ? accounts[0].id : ''), topic })
   }
   useEffect(() => { if (params.new === '1') { openNew(); setParam('new', '') } }, [params.new])
   const save = async (mode: 'topic' | 'draft' | 'ai' | 'record') => {
@@ -117,13 +122,18 @@ export default function ContentWorkspace({ ctx, params, setParam: updateParam, w
       const account = accounts.find(c => c.id === form.account)
       const fields = { title: form.title.trim(), angle: form.angle.trim(), workspace, content_type: form.type,
         target_platform: workspace === 'website' ? 'website' : account?.type || '', target_account_id: account?.id || '' }
+      const websiteBrief = workspace === 'website' ? JSON.stringify({
+        channels: 'website', product_ids: [], ...form.brief,
+        language: languages.srcLang || form.brief?.language || '',
+        ...(languages.srcLang ? {translate_locales: languages.targets} : {}),
+      }) : undefined
       let topic = form.topic || (form.savedId ? data?.topics.find(t => t.id === form.savedId) : null)
       if (topic || form.savedId) {
         const id = topic?.id || form.savedId!
-        await dbPatch('topics', id, fields as any); topic = { ...topic, ...fields, id }
+        await dbPatch('topics', id, { ...fields, ...(websiteBrief ? {brief: websiteBrief} : {}) } as any); topic = { ...topic, ...fields, id }
       } else {
         topic = await dbCreate('topics', { ...fields, source: 'manual', status: 'idea', created_at: new Date().toISOString(),
-          brief: JSON.stringify({ language: isEn() ? 'en' : 'zh', channels: fields.target_platform || 'social', product_ids: [] }) } as any)
+          brief: websiteBrief ?? JSON.stringify({ language: isEn() ? 'en' : 'zh', channels: fields.target_platform || 'social', product_ids: [] }) } as any)
         setForm(f => f && ({ ...f, savedId: topic.id }))
       }
       if (mode === 'ai') {
@@ -144,6 +154,7 @@ export default function ContentWorkspace({ ctx, params, setParam: updateParam, w
         const now = new Date().toISOString()
         const article = await dbCreate('articles', { title: fields.title, type: form.type, body: '', summary: '', tags: '[]', status: 'draft',
           topic_id: topic.id, workspace, target_platform: fields.target_platform, target_account_id: fields.target_account_id,
+          ...(languages.srcLang ? {lang: languages.srcLang} : {}),
           channel_id: workspace === 'website' ? account?.id || '' : '', created_at: now, updated_at: now } as any)
         await dbPatch('topics', topic.id, { article_id: article.id, status: 'done' })
         setParam('article', article.id)
@@ -256,6 +267,7 @@ export default function ContentWorkspace({ ctx, params, setParam: updateParam, w
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <TypeBadge type={entry.article?.type || entry.topic?.content_type || entry.plan?.content_type || (entry.post?.video ? 'video' : workspace === 'website' ? 'article' : 'post')} />
                 <span>{destination(entry)}</span>
+                {workspace === 'website' && entry.article?.lang && <span>{tr('langs.source')} · {localeName(entry.article.lang)}</span>}
                 {workspace === 'website' && entry.article && aiScoreOn(ctx.channels) && <AiScoreTag a={entry.article} />}
                 {origins.get(entry.key)?.filter(k => k !== 'topic' && k !== 'direct').map(k => <span key={k}>{tr('origin.k_' + k)}</span>)}
                 {entry.post && <span>{w('from_platform')}</span>}
@@ -296,9 +308,9 @@ export default function ContentWorkspace({ ctx, params, setParam: updateParam, w
       {form?.record ? (
         <Button disabled={busy || !form.title.trim() || (form.stage === 'published' && !(form.link || '').trim())} onClick={() => save('record')}>{busy ? <Loader className="animate-spin" /> : <ClipboardList />}{w('record_save')}</Button>
       ) : (<>
-        <Button variant="outline" disabled={busy || !form?.title.trim()} onClick={() => save('topic')}>{w('save_topic')}</Button>
-        <Button variant="outline" disabled={busy || !form?.title.trim()} onClick={() => save('draft')}>{tr('content.write_self')}</Button>
-        <Button disabled={busy || !form?.title.trim() || !writer.task || !writer.shuttle} onClick={() => save('ai')}>{busy ? <Loader className="animate-spin" /> : <Sparkles />}{w('ai_create')}</Button>
+        <Button variant="outline" disabled={busy || languages.pending || !form?.title.trim()} onClick={() => save('topic')}>{w('save_topic')}</Button>
+        <Button variant="outline" disabled={busy || languages.pending || !form?.title.trim()} onClick={() => save('draft')}>{tr('content.write_self')}</Button>
+        <Button disabled={busy || languages.pending || !form?.title.trim() || !writer.task || !writer.shuttle} onClick={() => save('ai')}>{busy ? <Loader className="animate-spin" /> : <Sparkles />}{w('ai_create')}</Button>
       </>)}
     </>}>
       {form && <div className="space-y-4">
@@ -313,8 +325,16 @@ export default function ContentWorkspace({ ctx, params, setParam: updateParam, w
         )}
         {!form.record && <Field label={w('angle')}><textarea aria-label={w('angle')} className={inputCls} rows={3} value={form.angle} onChange={e => setForm({ ...form, angle: e.target.value })} /></Field>}
         {workspace === 'social' && <Field group label={tr('article.type')}><TypePicker value={form.type} onChange={type => setForm({ ...form, type })} /></Field>}
-        <Field label={w(workspace === 'website' ? 'site_target' : 'account_target')}><Select ariaLabel={w('destination')} value={form.account} onChange={account => setForm({ ...form, account })} options={[
+        <Field label={w(workspace === 'website' ? 'site_target' : 'account_target')}><Select ariaLabel={w('destination')} value={form.account} onChange={account => setForm({ ...form, account, brief: { ...form.brief, language: undefined, translate_locales: undefined } })} options={[
           { value: '', label: w('destination_pending') }, ...accounts.map(c => ({ value: c.id, label: c.name }))]} /></Field>
+        {writingSite?.type === 'creght_site' && <>
+          {languages.site && <WritingLanguages {...languages} site={languages.site} brief={form.brief || {}} setBrief={brief => setForm({...form, brief})} />}
+          {languages.pending ? <p className="text-xs text-muted-foreground">{tr('langs.reading')}</p> :
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{languages.readError || (languages.srcLang ? tr('langs.source') + ' · ' + localeName(languages.srcLang) : tr('langs.no_multi'))}</span>
+              <Button variant="ghost" size="sm" onClick={languages.refresh}>{tr('langs.reread')}</Button>
+            </div>}
+        </>}
         {form.record && <>
           {form.type === 'video' && <VideoField video={form.video || ''} onChange={video => setForm({ ...form, video })} />}
           <Field label={w('record_body')}><textarea aria-label={w('record_body')} className={inputCls} rows={4} value={form.body || ''} onChange={e => setForm({ ...form, body: e.target.value })} /></Field>
