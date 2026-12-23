@@ -1,3 +1,7 @@
+- version: 0.52.0
+  zh: "增长计划审完草稿点「发布选中的」就直接发布：确认自动发进原对话，助手撤回没勾的、发布并核对上线。"
+  en: "In the growth plan, \"Publish selected\" now publishes right away: the confirmation goes to the original conversation, and the assistant reverts unselected rows, publishes and verifies."
+
 - version: 0.51.3
   zh: "所有弹窗右上角加上关闭按钮。"
   en: "All dialogs now have a close button in the top-right corner."

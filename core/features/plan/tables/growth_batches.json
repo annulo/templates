@@ -27,6 +27,10 @@
       "preview_url": {
         "type": "string"
       },
+      "publish_requested_at": {
+        "type": "string",
+        "description": "用户在增长计划页点「发布选中的」的时间：卡片显示「正在发布」，助手在原对话里发布、核对上线"
+      },
       "created_at": {
         "type": "string"
       },

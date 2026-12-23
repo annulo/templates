@@ -686,6 +686,16 @@ export function openChat(chatId: string) {
   return true
 }
 
+/**
+ * 以用户的身份往一段已有对话里发一句话，助手马上接着做，再在右侧打开它。给「接着做 AI 做了一半的事」的按钮用
+ * （比如审完草稿点「发布」）：只打开对话、不发话，助手不会动，用户还得自己再打一遍。手机上经远程访问转给电脑上的助手
+ */
+export async function sendToChat(chatId: string, text: string) {
+  if (shuttleMissing()) await remoteSend(text, chatId)
+  else await api(`agent/acp/${encodeURIComponent(chatId)}/send`, { method: 'POST', body: { text } })
+  openChat(chatId)
+}
+
 export type ChatSummary = { id: string; title: string; updated_at: number; messages: number; status?: '' | 'running' | 'asking' }
 /** 一段对话（手机上）：from 之后的消息、正在跑的这一轮的快照 live、状态 */
 export type RemoteChat = { id: string; title: string; total: number; from: number; messages: any[]; live?: any; status?: '' | 'running' | 'asking' }
