@@ -16,7 +16,7 @@ for (const name of fs.readdirSync(out)) await runFor(name)
 async function runFor(name) {
 const dir = path.join(out, name)
 const optional = name === 'product' ? "export * as campaigns from './local/campaigns';" : ''
-await build({ stdin: { contents: `export * as content from './local/content'; ${optional}`, resolveDir: dir, loader: 'ts' }, outfile: `${dir}/bundle.mjs`, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' })
+await build({ stdin: { contents: `export * as content from './local/content'; export {publishTo} from './local/_publish'; ${optional}`, resolveDir: dir, loader: 'ts' }, outfile: `${dir}/bundle.mjs`, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' })
 // 动态 require（有就用的模块）：产品运营有 campaigns，外贸没有。要在加载之前设好：打包出来的 __require 加载时就记下当时的 require
 let mod
 globalThis.require = (p) => { if (p === './campaigns.ts' && mod?.campaigns) return mod.campaigns; throw new Error('no ' + p) }
@@ -39,7 +39,7 @@ const ctx = {
 }
 // 数据：一个产品、一个选题（产品运营的带运营主题），一条灵感来源引用
 const prod = ctx.db.insert('products', { name: 'Alpha Widget', model: 'AW-1', summary: 's', features: 'f', status: 'active' })
-const topic = ctx.db.insert('topics', { title: 'How to pick an Alpha Widget', keywords: 'alpha widget', status: 'idea', workspace: 'website', brief: JSON.stringify({ product_ids: [prod.id] }),
+const topic = ctx.db.insert('topics', { title: 'How to pick an Alpha Widget', keywords: 'alpha widget', status: 'idea', workspace: 'website', brief: JSON.stringify({ language: 'English', product_ids: [prod.id] }),
   ...(name === 'product' ? { campaign_id: 'camp1', opportunity_id: 'opp1', target_platform: 'website', plan_key: 'k1' } : {}) })
 if (name === 'product') { ctx.db.insert('campaigns', { id: 'camp1', title: 'C' }); tables.campaigns[0].id = 'camp1' }
 ctx.db.insert('content_references', { kind: 'source', target_type: 'topic', target_id: topic.id, source_id: 'src1', snapshot: JSON.stringify({ source_id: 'src1', title: 'Insp' }) })
@@ -69,5 +69,28 @@ const p2 = ctx.db.get('articles', post.article_id)
 assert.equal(p2.workspace, 'social'); assert.equal(p2.target_account_id, 'acc1'); assert.equal(p2.source_id, saved.article_id)
 const ss = mod.content.socialSource({ id: post.article_id }, ctx)
 assert.ok('video_cover' in ss)
+assert.equal(art.lang, 'en')
+const channel = ctx.db.insert('channels', { type: 'creght_site', name: 'Test', locales: '["zh","en"]', default_locale: 'zh' })
+const photo = 'https://example.org/inline.jpg'
+ctx.html = html => ({ find: () => html.includes(photo) ? [{attrs: {src: photo}}] : [] })
+const preview = () => mod.publishTo(ctx, {article_id: art.id, dry: true}, channel.id, async ({a, dry}) => {
+  assert.equal(dry, true)
+  return {body: {title: a.title, content: a.body, cover: a.cover}, url: 'https://example.org/article'}
+})
+await assert.rejects(preview, /翻成 zh/)
+ctx.db.insert('article_translations', {article_id: art.id, locale: 'zh', title: '中文标题', body: '<p>中文</p>'})
+ctx.db.update('articles', art.id, {lang: '', body: body + '<img src="' + photo + '"/>'})
+const translated = await preview()
+assert.equal(translated.body.title, '中文标题')
+assert.equal(translated.i18n.en.title, 'Pick the right Alpha Widget')
+assert.ok(translated.i18n.en.content.includes(photo))
+assert.equal(translated.body.cover, '')
+assert.ok(!('cover' in translated.i18n.en))
+ctx.db.update('channels', channel.id, {default_locale: 'en'})
+assert.equal((await preview()).body.cover, '')
+ctx.db.update('articles', art.id, {cover: 'https://example.org/cover.jpg'})
+assert.equal((await preview()).body.cover, 'https://example.org/cover.jpg')
+ctx.db.update('articles', art.id, {lang: 'fr'})
+await assert.rejects(preview, /翻成 en/)
 console.log(name, 'ok')
 }

@@ -43,7 +43,8 @@ export async function article(input: { article_id: string }, ctx: any) {
   const hash = sourceHash(a)
   const rows = ctx.db.query('article_translations', { where: { article_id: a.id }, limit: 100 }).list as any[]
   const pubs = ctx.db.query('publications', { where: { article_id: a.id }, limit: 50 }).list as any[]
-  const states = all.locales.map((locale) => {
+  const locales = all.locales.includes(lang) ? all.locales : [lang, ...all.locales]
+  const states = locales.map((locale) => {
     if (locale === lang) return { locale, state: 'source' as LocaleState }
     const t = rows.find((r) => normLocale(r.locale) === locale)
     if (!t) return { locale, state: 'none' as LocaleState }
@@ -53,7 +54,7 @@ export async function article(input: { article_id: string }, ctx: any) {
   return {
     lang,
     article_lang: a.lang ?? '',
-    locales: all.locales,
+    locales,
     default_locale: all.default_locale,
     sites: sites.map(({ ch, site }) => {
       const p = pubs.find((x) => x.channel_id === ch.id)

@@ -8,7 +8,7 @@
 //   export async function publish(input: { article_id: string; dry?: boolean }, ctx: any) {
 //     return publishTo(ctx, input, '<网站 id>', async ({ a, ch, prev, dry }) => {
 //       const slug = prev?.slug || slugOf(a)
-//       const body = { title: a.title, content: markdown(ctx, a.body), cover: a.cover }   // 按这个网站的字段写
+//       const body = { title: a.title, content: markdown(ctx, a.body), ...(a.cover ? { cover: a.cover } : {}) }   // 按这个网站的字段写
 //       const url = `https://…/blog/${slug}`
 //       if (dry) return { collection: 'posts', slug, body, url }                 // 试发：只返回要发的内容
 //       const cms_id = prev?.cms_id
@@ -106,14 +106,13 @@ async function hostImages(ctx: any, a: Article, ch: Channel, media: Record<strin
 }
 
 /**
- * 发布脚本拿到的 a.cover：文章设了封面用它，没设用正文第一张图（都已经是网站上的地址）。
+ * 发布脚本拿到的 a.cover：只有明确设置才传封面，正文配图独立。
  * 记下脚本有没有读 a.cover：文章设了封面、脚本却没读，是配置发布时还没有封面字段的老脚本，发完提醒用户让助手更新
  */
-function coverFor(ctx: any, a: Article) {
+function coverFor(a: Article) {
   const own = a.cover || ''
-  const value = own || imagesIn(ctx, a.body)[0] || ''
   let read = false
-  Object.defineProperty(a, 'cover', { get: () => ((read = true), value), enumerable: true, configurable: true })
+  Object.defineProperty(a, 'cover', { get: () => ((read = true), own), enumerable: true, configurable: true })
   return { unused: () => !!own && !read }
 }
 const coverWarning = (ctx: any) => L(ctx, '这篇设了封面，但这个网站的发布脚本是旧的，没用上（网站上还是正文第一张图或没有封面）：点「让 AI 更新发布脚本」，更新后再发一次',
@@ -173,7 +172,7 @@ const withText = (a: Article, t: LocaleText): Article => {
 
 /** 用发布脚本的试发算每种语言的 body，再和默认语言的比出要写进 _i18n 的字段 */
 async function localeBodies(ctx: any, plan: LocalePlan, a: Article, ch: Channel, prev: Publication | null, send: Send) {
-  const cover = a.cover || imagesIn(ctx, a.body)[0] || ''
+  const cover = a.cover || ''
   const bodyOf = (r: SendResult) => (r && typeof r.body === 'object' && r.body && !Array.isArray(r.body) ? (r.body as Record<string, unknown>) : null)
   const out = { i18n: {} as Record<string, Record<string, unknown>>, errors: {} as Record<string, string>, oldScript: false, collection: undefined as string | undefined }
   let main: SendResult
@@ -271,7 +270,7 @@ export async function publishTo(ctx: any, input: { article_id: string; dry?: boo
     // 试发不传图：列出发布时要传到网站的本机图片
     const local = [...new Set([...localImagesIn(ctx, a.body), ...(a.cover && isLocalSrc(a.cover) ? [a.cover] : []), ...(plan ? plan.others.flatMap((l) => localImagesIn(ctx, plan.texts[l].body)) : [])])]
     const bodies = plan?.others.length ? await localeBodies(ctx, plan, a, ch, prev, send) : null
-    const cover = coverFor(ctx, a)
+    const cover = coverFor(a)
     const r = await send({ a, ch, prev, dry: true })
     let out: Record<string, unknown> = cover.unused() ? { ...r, warning: coverWarning(ctx) } : r
     if (plan) {
@@ -294,7 +293,7 @@ export async function publishTo(ctx: any, input: { article_id: string; dry?: boo
       plan.texts[l] = { ...plan.texts[l], body: t.body }
     }
     const bodies = plan?.others.length ? await localeBodies(ctx, plan, a, ch, prev, send) : null
-    const cover = coverFor(ctx, a)
+    const cover = coverFor(a)
     const r = await send({ a, ch, prev, dry: false })
     if (!r?.cms_id || !r.url) throw new Error(L(ctx, '发布脚本没有返回内容 id 和文章地址，不确定有没有发成功：到网站后台看一眼，再让助手检查发布脚本', "The publish script returned no content id or URL, so it's unclear whether it worked: check the site, then have the assistant check the script"))
     const t = now()

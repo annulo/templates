@@ -126,7 +126,7 @@ export function WritingBriefPage({ ctx, topic, onClose, onChanged, onWrite, head
   const picked = (brief.product_ids || []).map((id) => products?.find((p) => p.id === id)).filter(Boolean) as Product[]
 
   // 改了就存（停手 0.8 秒后）；标题空着不存，content.saveBrief 会拒绝
-  const payload = () => ({ topic_id: topic.id, ...draft, brief: { ...brief, ...(site ? { language: brief.language || srcLang, translate_locales: targets } : {}), sections: sections.filter((s) => s.heading.trim() || s.note?.trim()), outline: outlineText(sections, products || []) } })
+  const payload = () => ({ topic_id: topic.id, ...draft, brief: { ...brief, ...(site ? { language: srcLang, translate_locales: targets } : {}), sections: sections.filter((s) => s.heading.trim() || s.note?.trim()), outline: outlineText(sections, products || []) } })
   // 只看不改不写：和上次存的（打开时就是选题原样）一样就不存
   const snapshot = () => JSON.stringify([draft, brief, sections])
   const lastSaved = useRef(snapshot())

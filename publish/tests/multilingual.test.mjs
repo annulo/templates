@@ -62,6 +62,7 @@ const script = (ctx, site, { noBody = false } = {}) => (input) => pub.publishTo(
 
 test('reads the languages a creght site turned on from its page', () => {
   assert.deepEqual(loc.parseSiteI18n(HOME({ locale: 'zh', locales: ['en', 'zh', 'ar', 'pt'], defaultLocale: 'en', routingDefaultLocale: 'en' })), { locales: ['en', 'zh', 'ar', 'pt'], default_locale: 'en' })
+  assert.deepEqual(loc.parseSiteI18n(HOME({locales: ['zh', 'en'], defaultLocale: 'en'}).replace('i18n:', '"i18n":')), {locales: ['zh', 'en'], default_locale: 'en'})
   assert.deepEqual(loc.parseSiteI18n(HOME(null)), { locales: [], default_locale: '' })
   assert.equal(loc.parseSiteI18n('<html>not creght</html>'), null)
   assert.equal(loc.localeURL('https://shop.test/blog/x', 'zh', 'en'), 'https://shop.test/zh/blog/x')
@@ -245,4 +246,32 @@ test('every string the multilingual components use exists in zh and en', () => {
     const missing = [...used].filter((k) => { const [ns, key] = k.split('.'); return typeof msgs[ns]?.[key] !== 'string' })
     assert.deepEqual(missing, [], `${lang} is missing`)
   }
+})
+
+test('retry a failed language read without repeatedly fetching single-language sites', async () => {
+  const {ctx, site} = fixture()
+  Object.assign(site, {locales: '', locales_read_at: '2020-01-01'})
+  const fetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async () => { calls++; return {ok: true, text: async () => HOME(null)} }
+  try {
+    await loc.multilingualSites(ctx)
+    site.locales_read_at = '2020-01-01'
+    await loc.multilingualSites(ctx)
+    assert.equal(calls, 1)
+  } finally { globalThis.fetch = fetch }
+})
+
+test('a website cover is optional, independent of inline images and shared by translations', async () => {
+  const {ctx, site, a, cms} = fixture()
+  const send = script(ctx, site)
+  await translations.save({ article_id: a.id, locale: 'zh', title: '沙发指南', body: '<p>选沙发</p><img src="https://img.test/a.png">' }, ctx)
+  await send({ article_id: a.id })
+  assert.equal(cms[0].body.cover, '')
+  assert.ok(cms[0].body._i18n.zh.content.includes('a.png'))
+  assert.ok(!('cover' in cms[0].body._i18n.zh))
+  a.cover = 'https://img.test/cover.png'
+  await send({ article_id: a.id })
+  assert.equal(cms[0].body.cover, a.cover)
+  assert.equal(cms.length, 1)
 })

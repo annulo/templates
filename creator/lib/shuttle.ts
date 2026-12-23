@@ -326,7 +326,7 @@ export type Article = {
   tags?: string
   /** 图文笔记的配图，JSON 数组字符串 */
   images?: string
-  /** 长文的封面（资料库里的图片地址），空的发网站时用正文第一张图 */
+  /** 长文的封面（资料库里的图片地址），留空不自动取正文图片 */
   cover?: string
   cover_text?: string
   category?: string

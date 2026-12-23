@@ -28,7 +28,7 @@ creght 站点自己就支持多语言（例子：www.pofungfurniture.com，源�
 
 ### 数据
 
-- 文章表（三个模板各自的 `tables/articles.json`）加 `lang`：原文是什么语言。新建时取选题简报里的 `language`，没写就取要发的网站的 `default_locale`。
+- 文章表（三个模板各自的 `tables/articles.json`）加 `lang`：原文是什么语言。保存时优先记录实际写作语言，再取来源文章或选题简报的语言。老数据兼容 English 等语言名。已知原文语言不在目标网站时，仍需提供该站默认语言的译文。
 - 新表 `article_translations`（放在 core 的网站模块）：
   - `article_id`、`locale`；
   - `title`、`summary`、`body`、`keywords`：和文章同名的字段，只放译文；封面、图片、视频、slug 都跟原文走；

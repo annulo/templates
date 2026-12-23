@@ -43,7 +43,7 @@ export function siteLocales(ch: { type?: string; locales?: unknown; default_loca
 export function parseSiteI18n(html: string): SiteLocales | null {
   const at = html.indexOf('TalizenConfig')
   if (at < 0) return null
-  const m = /i18n\s*:\s*(\{[^{}]*\})/.exec(html.slice(at, at + 20000))
+  const m = /(?:\bi18n|["']i18n["'])\s*:\s*(\{[^{}]*\})/.exec(html.slice(at, at + 20000))
   if (!m) return { locales: [], default_locale: '' }
   try {
     const cfg = JSON.parse(m[1])
@@ -75,6 +75,18 @@ export function matchLocale(locales: string[], v: unknown): string {
   return locales.find((x) => x === primary) ?? locales.find((x) => x.split('-')[0] === primary) ?? ''
 }
 
+// 老简报保存的是语言名。本机函数运行时可能没有 Intl，新简报直接保存代码。
+export function sourceLocale(value: unknown): string {
+  const name = normLocale(value)
+  const names: Record<string, string> = {
+    english: 'en', 英文: 'en', 英语: 'en', chinese: 'zh', 中文: 'zh', 简体中文: 'zh-cn', 繁体中文: 'zh-tw',
+    arabic: 'ar', 阿拉伯语: 'ar', portuguese: 'pt', 葡萄牙语: 'pt', spanish: 'es', 西班牙语: 'es',
+    french: 'fr', 法语: 'fr', german: 'de', 德语: 'de', japanese: 'ja', 日语: 'ja', korean: 'ko', 韩语: 'ko',
+    russian: 'ru', 俄语: 'ru', italian: 'it', 意大利语: 'it',
+  }
+  return Object.prototype.hasOwnProperty.call(names, name) ? names[name] : /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(name) ? name : ''
+}
+
 /** 文章的原文语言：文章的 lang，没有就是选题简报里的 language，再没有就当是网站的默认语言 */
 export function articleLang(ctx: any, a: { lang?: string; topic_id?: string }, site: SiteLocales): string {
   let lang = text(a.lang)
@@ -86,7 +98,8 @@ export function articleLang(ctx: any, a: { lang?: string; topic_id?: string }, s
       // 简报不是 JSON：当没写
     }
   }
-  return matchLocale(site.locales, lang) || site.default_locale
+  const code = sourceLocale(lang)
+  return matchLocale(site.locales, code) || code || site.default_locale
 }
 
 /** 这种语言的网址：默认语言不带前缀，别的在域名后面加 /<语言>（和 creght 站点的路由一样） */
@@ -124,11 +137,11 @@ export function mergeI18n(online: unknown, ours: Record<string, Record<string, u
   return { ...base, ...ours }
 }
 
-/** 渠道表里的多语言网站（creght 站点、开了两种以上语言）；没读过语言的 creght 站点先读一次（读不到不报错：当单语言，记下时间不再每次读） */
+/** 渠道表里的多语言网站（creght 站点、开了两种以上语言）；没读过语言的 creght 站点先读一次（失败后间隔五分钟重试，避免把网络问题永久记成单语言） */
 export async function multilingualSites(ctx: any) {
   const all = ctx.db.query('channels', { where: { type: 'creght_site' }, limit: 200 }).list as any[]
   for (const ch of all) {
-    if (ch.locales_read_at) continue
+    if (ch.locales_read_at && (ch.locales || Date.now() - Date.parse(ch.locales_read_at) < 300000)) continue
     try {
       const got = await readSiteLocales(ctx, ch)
       Object.assign(ch, { locales: JSON.stringify(got.locales), default_locale: got.default_locale })

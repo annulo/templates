@@ -1,3 +1,4 @@
+import { sourceLocale } from './_locales'
 import { L } from './_i18n'
 import { profile, projectBrief } from './_ai'
 import { htmlImages, htmlText, isType, parseList, platformsFor, tagsOf, typeOf, type ArticleType } from './_types'
@@ -73,7 +74,7 @@ function limitsOf(ctx: any, t: ArticleType) {
 }
 
 const TYPE_NOTE: Record<ArticleType, string> = {
-  article: '长文：body 是 HTML（<h2> <h3> <p> <ul> <ol> <li> <blockquote> <strong> <a> <img>），图片插在正文里；cover 是封面（可选，资料库里的图片地址：发到网站当文章封面，不填用正文第一张图）',
+  article: '长文：body 是 HTML（<h2> <h3> <p> <ul> <ol> <li> <blockquote> <strong> <a> <img>），图片插在正文里；cover 是封面（可选，资料库里的图片地址：发到网站当文章封面，留空不自动取正文图片）',
   post: '图文笔记：body 是纯文字（不要 HTML、不要 Markdown 标记，可以用换行和 emoji），配图单独放在 images 数组（顺序就是轮播顺序，第一张是封面）',
   video: '视频：body 是视频简介（纯文字），视频放在 video（资料库视频的地址）；视频本身由用户提供，没有就留空、提醒用户补',
 }
@@ -105,7 +106,7 @@ export function context(input: { topic_id?: string; subject?: string; type?: str
 }
 
 type Fields = { title?: string; summary?: string; slug?: string; keywords?: string; body?: string; tags?: string[]; images?: string[]; cover?: string; cover_text?: string; video?: string; video_cover?: string; category?: string }
-type SaveInput = Fields & { type?: string; topic_id?: string; source_id?: string; title: string; body: string }
+type SaveInput = Fields & { lang?: string; type?: string; topic_id?: string; source_id?: string; title: string; body: string }
 
 const cleanSlug = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
 // 资料库里的图：网址、离线上传的 /_annulo/uploaded/…、AI 做的本机文件 local:<name>（发布时 b.upload 直接认）
@@ -162,7 +163,8 @@ export function save(input: SaveInput, ctx: any) {
   const f = pick({ ...input, title: input?.title ?? '', body: input?.body ?? '' }, t)
   checkFields({ ...f, images: input.images === undefined ? undefined : parseList(f.images) }, t, ctx)
   const now = new Date().toISOString()
-  const article = ctx.db.insert('articles', { ...f, type: t, ...(topic ? { topic_id: topic.id } : {}), ...(source ? { source_id: source.id } : {}), status: 'draft', unread: true, created_at: now, updated_at: now })
+  const lang = t === 'article' ? sourceLocale(input.lang) || sourceLocale(source?.lang) || sourceLocale(json<any>(topic?.brief, {})?.language) : ''
+  const article = ctx.db.insert('articles', { ...f, type: t, ...(lang ? { lang } : {}), ...(topic ? { topic_id: topic.id } : {}), ...(source ? { source_id: source.id } : {}), status: 'draft', unread: true, created_at: now, updated_at: now })
   if (topic && !source) ctx.db.update('topics', topic.id, { status: 'done', article_id: article.id })
   return { article_id: article.id, type: t, title: f.title }
 }
