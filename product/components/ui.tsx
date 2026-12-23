@@ -1,5 +1,5 @@
 import { useState as useStateD, useEffect as useEffectD, useRef as useRefD, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
-import { Check, Loader2 } from 'lucide-react'
+import { Check, Loader2, X } from 'lucide-react'
 import { isEn, numLocale, tr } from '../lib/i18n'
 import { isNeedsShuttle, shuttleMissing } from '../lib/shuttle'
 import { useCanRun } from '../lib/useShuttle'
@@ -242,7 +242,11 @@ function DialogInner({ onClose, title, children, footer, width, dismissible }: {
       className="m-auto rounded-xl border border-border bg-popover p-0 text-left text-popover-foreground shadow-xl backdrop:bg-black/50"
     >
       <div className="flex max-h-[min(85vh,760px)] flex-col">
-        <div className="border-b border-border px-5 py-3.5 text-sm font-semibold">{title}</div>
+        {/* 右上角的 ×：明确点了就关（改过的也关，和「取消」一样）；dismissible=false（比如正在提交）时不给 */}
+        <div className="flex items-center gap-3 border-b border-border py-2.5 pr-2.5 pl-5">
+          <div className="min-w-0 flex-1 text-sm font-semibold">{title}</div>
+          {dismissible && <button type="button" aria-label={isEn() ? 'Close' : '关闭'} title={isEn() ? 'Close' : '关闭'} onClick={() => ref.current?.close()} className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"><X className="size-4" /></button>}
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-border px-5 py-3">{footer}</div>}
       </div>
