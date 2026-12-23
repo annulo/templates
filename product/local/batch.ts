@@ -35,9 +35,13 @@ export function select(input:{id:string;ids:string[]},ctx:any){
   const b=ctx.db.get('growth_batches',input.id);if(!b||!['draft','selected','preview','history'].includes(b.status))throw Error('Draft not found')
   const valid=new Set(parse<string[]>(b.item_ids,[]));if(input.ids.some(id=>!valid.has(id)||!pendingItem(ctx,b,id)))throw Error('Invalid selection')
   // 审草稿和预览是一步：草稿写完就整批推到预览站，用户对着对照表和预览勾选。已有预览时勾选不清掉它（没勾的在发布前由助手撤回）
+  // 页面点「发布选中的」：存勾选、记下发布请求的时间（卡片显示「正在发布」），再由页面把确认发进原对话（lib/shuttle.ts sendToChat）
   const previewed=b.status==='preview'&&!!b.preview_url
-  ctx.db.update('growth_batches',b.id,{selected_ids:JSON.stringify([...new Set(input.ids)]),status:previewed?'preview':'selected',preview_url:previewed?b.preview_url:'',updated_at:iso()})
-  return {chat_id:b.chat_id,selected:input.ids.length}
+  const ids=[...new Set(input.ids)]
+  ctx.db.update('growth_batches',b.id,{selected_ids:JSON.stringify(ids),status:previewed?'preview':'selected',preview_url:previewed?b.preview_url:'',...(previewed&&ids.length?{publish_requested_at:iso()}:{}),updated_at:iso()})
+  const rows=parse<any[]>(b.rows,[]).filter(r=>pendingItem(ctx,b,r.id))
+  const title=(r:any)=>String(ctx.db.get('growth_items',r.id)?.title||r.id).replace(/^[^：:]+[：:]/,'').trim()
+  return {chat_id:b.chat_id,selected:ids.length,previewed,chosen:rows.filter(r=>ids.includes(r.id)).map(title),skipped:rows.filter(r=>!ids.includes(r.id)).map(title)}
 }
 type Check={item_id:string;url:string;contains:string[]}
 function pendingItem(ctx:any,b:any,id:string){
@@ -63,7 +67,7 @@ export function preview(input:{id:string;url:string;checks?:Check[];version?:str
   })
   if(input.checks&&input.checks.length!==rows.filter(r=>r.check).length)throw Error('Invalid preview checks')
   ctx.db.update('growth_batches',b.id,{rows:JSON.stringify(rows),preview_url:input.url,status:'preview',updated_at:iso()})
-  return {preview_url:input.url,next:L(ctx,'请用户到增长计划页对照草稿和预览勾选要上线的，再回本对话确认发布；没勾的发布前撤回。','Ask the user to review the draft and preview together on the growth plan page, select what goes live, then confirm publishing in this conversation; revert unselected rows before publishing.')}
+  return {preview_url:input.url,next:L(ctx,'请用户到增长计划页「审核并发布」对照草稿和预览，勾选要上线的，点「发布选中的」：会往本对话发一句确认，收到后撤回没勾的、发布、batch.verifyLive。本轮到此为止。','Ask the user to open "Review & publish" on the growth plan page, compare the draft with the preview, select what goes live and click "Publish selected": that sends a confirmation into this conversation; then revert unselected rows, publish and run batch.verifyLive. Stop this turn here.')}
 }
 function production(ctx:any,item:any,b:any,check:Check){
   const channel=ctx.db.get('channels',item.channel_id)
@@ -141,7 +145,11 @@ export async function verifyLive(input:{id:string;checks:Check[]},ctx:any){
   await auditTechnical(ctx,verified)
   const count=record(ctx,b,verified)
   if(count!==verified.length)throw Error('Preview changed, refresh the batch')
-  return {verified:count}
+  // 没勾的在发布前已从站点撤回（第 7 步）：退回待做，不再挂在这批里让用户对着一个已经没有它们的预览「审核并发布」
+  const skipped=parse<string[]>(b.item_ids,[]).filter(id=>!selected.includes(id)&&pendingItem(ctx,b,id))
+  for(const id of skipped)ctx.db.update('growth_items',id,{status:'pending',batch_id:'',chat_id:'',updated_at:iso()})
+  if(skipped.length)ctx.db.update('growth_batches',b.id,{status:'live',item_ids:JSON.stringify(parse<string[]>(b.item_ids,[]).filter(id=>!skipped.includes(id))),updated_at:iso()})
+  return {verified:count,returned:skipped.length}
 }
 /** Read-only on the website. Callers cannot supply URLs, approval or verification text. */
 export async function syncLive(input:{id?:string},ctx:any){
