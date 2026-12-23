@@ -82,7 +82,8 @@ export default function PlanView({ctx,params={},setParam,tabs=[]}:{ctx:Ctx;param
   const itemAction=(item:any)=>{
     const run=runFor(item)||failureFor(item)
     if(run)return <Button size="sm" variant="outline" onClick={()=>openChat(run.chat_id)}>{t('see_process')}</Button>
-    if(item.kind==='new_content'&&item.recommendation==='article'&&item.topic_id)return <Button size="sm" variant="outline" onClick={()=>ctx.go('website-content',{topic:item.topic_id})}>{t('open_article')}</Button>
+    // 已经建了文章选题 / 落地页的内容事项：在那边写，不回头审「草稿」（新内容的草稿只是一段简报）
+    if(item.kind==='new_content'&&item.topic_id&&item.recommendation!=='landing')return <Button size="sm" variant="outline" onClick={()=>ctx.go('website-content',{topic:item.topic_id})}>{t('open_article')}</Button>
     if(item.kind==='new_content'&&item.recommendation==='landing'&&item.landing_id)return <TaskButton task="landing-page" input={{id:item.landing_id,growth_item_id:item.id}} match={r=>r.input?.id===item.landing_id} onFinished={load} variant="outline">{t('open_landing')}</TaskButton>
     const draftBatch=b.batches.find((r:any)=>r.id===item.batch_id&&r.status!=='live')
     if(draftBatch)return <Button size="sm" variant="outline" onClick={()=>openBatch(draftBatch)}>{t('review_draft')}</Button>
@@ -108,7 +109,7 @@ export default function PlanView({ctx,params={},setParam,tabs=[]}:{ctx:Ctx;param
   const doing=b.items.filter((i:any)=>!needIds.has(i.id)&&!todo.includes(i)&&i.status!=='dismissed').map((i:any)=>{
     const {title}=lineOf(i),c=changeOf(i),draftB=b.batches.find((x:any)=>x.id===i.batch_id&&x.status!=='live')
     if(live(i))return {id:i.id,live:true,stage:i.status==='done'?t('stage_done'):t('stage_waiting'),title,when:c?t('live_when',{live:md(c.live_at),review:md(c.review_at)}):'',action:undefined}
-    return {id:i.id,live:false,active:active(i),stage:active(i)?t('stage_working'):failureFor(i)?t('run_failed'):draftB?t('stage_draft'):i.topic_id?t('writing_in_content'):i.landing_id?t('making_landing'):t('stage_working'),title,when:'',action:itemAction(i)}
+    return {id:i.id,live:false,active:active(i),stage:active(i)?t('stage_working'):failureFor(i)?t('run_failed'):i.kind==='new_content'&&i.landing_id&&i.recommendation==='landing'?t('making_landing'):i.kind==='new_content'&&i.topic_id?t('writing_in_content'):draftB?t('stage_draft'):i.topic_id?t('writing_in_content'):i.landing_id?t('making_landing'):t('stage_working'),title,when:'',action:itemAction(i)}
   })
   const working=doing.filter((r:any)=>r.active)
   const watching=doing.filter((r:any)=>r.live)

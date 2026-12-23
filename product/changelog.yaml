@@ -1,3 +1,7 @@
+- version: 0.51.1
+  zh: "修复发布文章后增长计划仍显示「草稿已写好」的问题，已上线的内容会自动转入等数据。"
+  en: "Fix growth plan items staying at \"draft ready\" after their article was published; live content now moves to waiting for data."
+
 - version: 0.51.0
   zh: "网站文章封面可选。新建时可选择原文和翻译语言，正文上方能手动补译，发布前可核对语言。"
   en: "Website article covers are optional. Review languages before publishing and add translations above the article. Choose the original and target languages when creating an article."
