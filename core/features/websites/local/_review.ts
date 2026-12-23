@@ -42,3 +42,18 @@ export function trackChange(
   attachGrowth(ctx, row)
   return row
 }
+
+/** 网址前缀资源（https://www.x.com/）的 GSC 按网址完全相等查：记录里少了或多了 www 的（助手存落地页时写的），换成资源的地址，免得查成 0 被误判 */
+export function samePropertyPages(property: string | undefined, pages: string[]): string[] {
+  let base: URL
+  try { base = new URL(String(property || '')) } catch { return pages }
+  const bare = (h: string) => h.replace(/^www\./, '')
+  return pages.map((p) => {
+    try {
+      const u = new URL(p)
+      if (u.host === base.host || bare(u.host) !== bare(base.host)) return p
+      u.protocol = base.protocol; u.host = base.host
+      return u.href
+    } catch { return p }
+  })
+}

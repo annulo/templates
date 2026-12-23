@@ -14,7 +14,7 @@
 import { L } from './_i18n'
 import { forms } from './_creght'
 import { siteBase } from './_site'
-import { trackChange } from './_review'
+import { samePropertyPages, trackChange } from './_review'
 import { localeURL, matchLocale, normLocale, siteLocales, type SiteLocales } from './_locales'
 
 const SITE_TYPES = ['creght_site', 'wordpress']
@@ -165,7 +165,8 @@ export function save(input: { id: string; title?: string; brief?: string; path?:
     if (input[k] === undefined) continue
     const u = text(input[k])
     if (u && !isURL(u)) throw new Error(L(ctx, `${k} 要是完整的网址（https://…）`, `${k} must be a full URL (https://…)`))
-    patch[k] = u
+    // 线上地址和网站正式地址只差 www 的，按正式地址存：搜索数据按完整网址对，差一个 www 就查不到
+    patch[k] = k === 'url' && u ? samePropertyPages(ctx.db.get('channels', p.channel_id)?.live_url, [u])[0] : u
   }
   const status = input.status === undefined ? p.status : text(input.status)
   if (!STATUSES.includes(status)) throw new Error(L(ctx, 'status 要是 ', 'status must be ') + STATUSES.join(' / '))
