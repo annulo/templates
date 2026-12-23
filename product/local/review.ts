@@ -2,7 +2,7 @@ import { citationEvidence, finishGrowth } from './_growth_review'
 import { L } from './_i18n'
 import { visitsBetween } from './_creght'
 import { DAY, notConnected, query, ymd } from './_gsc'
-import { trackChange, WINDOW_DAYS, type ChangeKind } from './_review'
+import { samePropertyPages, trackChange, WINDOW_DAYS, type ChangeKind } from './_review'
 import { reviewKeywords } from './_keyword_track'
 
 // 要电脑的（浏览器、本机授权、密钥、外部接口）：手机上点了转给电脑上开着的 Shuttle 跑（设置 → 远程访问）
@@ -118,7 +118,7 @@ function judge(before: Metrics, after: Metrics, ctx: any): { verdict: 'better' |
 
 async function reviewOne(c: Change, ctx: any) {
   const ch: Channel | null = ctx.db.get('channels', c.channel_id)
-  const pages = pagesOf(c)
+  const pages = samePropertyPages(ch?.gsc_property, pagesOf(c))
   const now = new Date().toISOString()
   if (!ch || !pages.length) {
     ctx.db.update('site_changes', c.id, { status: 'no_data', summary: !ch ? L(ctx, '渠道已经删了', 'The channel was deleted') : L(ctx, '没有记录涉及哪些页面，没法对比', 'No pages were recorded, so there is nothing to compare'), reviewed_at: now })

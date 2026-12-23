@@ -1,3 +1,7 @@
+- version: 0.51.2
+  zh: "修复落地页网址少了 www 时，复查查不到 Google 搜索数据、被误判为没变好的问题。"
+  en: "Fix landing page reviews finding no Google Search data when the saved URL was missing www."
+
 - version: 0.51.1
   zh: "修复发布文章后增长计划仍显示「草稿已写好」的问题，已上线的内容会自动转入等数据。"
   en: "Fix growth plan items staying at \"draft ready\" after their article was published; live content now moves to waiting for data."
