@@ -3,6 +3,7 @@ import { expectedCtr } from './_gsc'
 import { originsJson } from '../lib/origins'
 import { create as createLanding } from './landing'
 import { backfillCorrections } from './_geo_fix'
+import { relinkGrowth } from './_growth_review'
 
 export const cloud = ['scan', 'list', 'board', 'mark', 'markSeen', 'add', 'choose', 'toContent', 'merge', 'rebuild', 'more']
 export const parse = <T,>(v: any, fallback: T): T => { try { return typeof v === 'string' ? JSON.parse(v) : v ?? fallback } catch { return fallback } }
@@ -120,6 +121,7 @@ export function scan(_: {},ctx:any) {
     if(r.status==='waiting'&&r.change_id){const c=ctx.db.get('site_changes',r.change_id);if(c&&['reviewed','no_data'].includes(c.status))ctx.db.update('growth_items',r.id,{status:c.verdict==='better'?'done':'pending',week:c.verdict==='better'?r.week:'',batch_id:c.verdict==='better'?r.batch_id:'',chat_id:c.verdict==='better'?r.chat_id:'',active_signal:true,retry_note:c.verdict==='better'?'':L(ctx,'这次未见改善，先审查意图与收录，再换一种改法。','No improvement yet; review intent and indexing, then try a different approach.'),resolved_at:now()})}
   }
   migrate(ctx)
+  relinkGrowth(ctx)
   return {items:current.length,new:added}
 }
 function migrate(ctx:any){
@@ -148,6 +150,7 @@ export function choose(input:{limit?:number},ctx:any){
   return board({},ctx)
 }
 export function board(_: {},ctx:any){
+  try{relinkGrowth(ctx)}catch(e:any){ctx.log?.('relinkGrowth: '+(e?.message??e))}
   const items=list({},ctx).items, week=weekOf(), current=items.filter(r=>r.week===week&&r.status!=='dismissed')
   return {week,items:current,backlog:items.filter(r=>pending(r)&&r.week!==week&&(r.active_signal!==false||r.retry_note&&r.kind!=='retry')),history:items.filter(r=>['waiting','done'].includes(r.status)),done:current.filter(r=>['waiting','done'].includes(r.status)).length,total:current.length,batches:all(ctx,'growth_batches').map(b=>({...b,rows:parse(b.rows,[]),selected_ids:parse(b.selected_ids,[])}))}
 }

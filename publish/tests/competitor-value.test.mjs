@@ -13,7 +13,7 @@ const comp = await source('competitors/local/competitors.ts', `const L=(ctx,zh,e
 const gsc = await source('websites/local/_gsc.ts')
 globalThis.cvCtr = gsc.expectedCtr
 globalThis.cvFix = await source('websites/local/_geo_fix.ts')
-const growth = await source('plan/local/growth.ts', `const L=(ctx,zh,en)=>en;const expectedCtr=globalThis.cvCtr;const originsJson=(...l)=>JSON.stringify(l.flat());const createLanding=(x,ctx)=>ctx.db.insert('landing_pages',x);const {backfillCorrections}=globalThis.cvFix;`)
+const growth = await source('plan/local/growth.ts', `const L=(ctx,zh,en)=>en;const expectedCtr=globalThis.cvCtr;const originsJson=(...l)=>JSON.stringify(l.flat());const createLanding=(x,ctx)=>ctx.db.insert('landing_pages',x);const {backfillCorrections}=globalThis.cvFix;const relinkGrowth=()=>0;`)
 
 function context(seed = {}) {
   let n = 0

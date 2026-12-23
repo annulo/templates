@@ -13,7 +13,7 @@ globalThis.geoFix = fix
 const geo = await source('websites/local/geo.ts', `const L=(ctx,zh,en)=>en;const {backfillCorrections,engineKey,newestResult,nowISO}=globalThis.geoFix;`)
 const gsc = await source('websites/local/_gsc.ts')
 globalThis.geoCtr = gsc.expectedCtr
-const growth = await source('plan/local/growth.ts', `const L=(ctx,zh,en)=>en;const expectedCtr=globalThis.geoCtr;const originsJson=(...l)=>JSON.stringify(l.flat());const createLanding=(x,ctx)=>ctx.db.insert('landing_pages',x);const {backfillCorrections}=globalThis.geoFix;`)
+const growth = await source('plan/local/growth.ts', `const L=(ctx,zh,en)=>en;const expectedCtr=globalThis.geoCtr;const originsJson=(...l)=>JSON.stringify(l.flat());const createLanding=(x,ctx)=>ctx.db.insert('landing_pages',x);const {backfillCorrections}=globalThis.geoFix;const relinkGrowth=()=>0;`)
 
 function context(seed = {}) {
   let n = 0

@@ -5,7 +5,7 @@ import {stripTypeScriptTypes} from 'node:module'
 async function source(path,prefix='') {const s=fs.readFileSync(new URL('../../core/features/'+path,import.meta.url),'utf8').replace(/^import .*$/gm,'');return import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(prefix+'\n'+s)).toString('base64'))}
 const gsc=await source('websites/local/_gsc.ts')
 globalThis.phase2Ctr=gsc.expectedCtr
-const g=await source('plan/local/growth.ts',`const L=(ctx,zh,en)=>en;const expectedCtr=globalThis.phase2Ctr; const originsJson=(...lists)=>JSON.stringify(lists.flat()); const createLanding=(x,ctx)=>ctx.db.insert('landing_pages',x);`)
+const g=await source('plan/local/growth.ts',`const L=(ctx,zh,en)=>en;const expectedCtr=globalThis.phase2Ctr; const originsJson=(...lists)=>JSON.stringify(lists.flat()); const createLanding=(x,ctx)=>ctx.db.insert('landing_pages',x);const relinkGrowth=ctx=>globalThis.phase2Hooks?.relinkGrowth(ctx);`)
 globalThis.phase2Growth=g
 const hooks=await source('websites/local/_growth_review.ts')
 globalThis.phase2Hooks=hooks
@@ -89,3 +89,5 @@ test('legacy preview needs both exact changed title and meta description',async 
   assert.equal((await b.syncLive({id},ctx)).verified,1)
   assert.equal(ctx.tables.growth_items[1].status,'doing')
 })
+test('published article attaches a content item without a site and fills in the site',()=>{const ctx=context({articles:[{id:'a',topic_id:'t'}],growth_items:[{id:'g',key:'content::x',kind:'new_content',channel_id:'',status:'doing',topic_id:'t'},{id:'other',key:'content::y',kind:'new_content',channel_id:'',status:'pending',topic_id:'t2'}],site_changes:[{id:'c',kind:'article',ref_id:'a',channel_id:'site',status:'waiting'}]});hooks.attachGrowth(ctx,ctx.tables.site_changes[0]);assert.equal(ctx.tables.growth_items[0].status,'waiting');assert.equal(ctx.tables.growth_items[0].channel_id,'site');assert.equal(ctx.tables.site_changes[0].growth_item_id,'g');assert.equal(ctx.tables.growth_items[1].status,'pending')})
+test('relink backfills a content item whose article went live earlier',()=>{const ctx=context({articles:[{id:'a',topic_id:'t'}],growth_items:[{id:'g',key:'content::x',kind:'new_content',channel_id:'',status:'doing',topic_id:'t',week:g.weekOf()}],site_changes:[{id:'c',kind:'article',ref_id:'a',channel_id:'site',status:'waiting'}]});g.board({},ctx);assert.equal(ctx.tables.growth_items[0].status,'waiting');assert.equal(ctx.tables.growth_items[0].change_id,'c');assert.equal(hooks.relinkGrowth(ctx),0)})
