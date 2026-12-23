@@ -141,7 +141,7 @@ export { wp }
 type LocalePlan = { site: SiteLocales; lang: string; texts: Record<string, LocaleText>; others: string[] }
 
 /** 这篇在这个网站上每种语言用什么内容；单语言网站返回 null。默认语言既不是原文、也没有译文时不能发 */
-function localePlan(ctx: any, a: Article, ch: Channel): LocalePlan | null {
+export function localePlan(ctx: any, a: Article, ch: Channel): LocalePlan | null {
   const site = siteLocales(ch)
   if (!site) return null
   const lang = articleLang(ctx, a, site)
@@ -155,7 +155,11 @@ function localePlan(ctx: any, a: Article, ch: Channel): LocalePlan | null {
   for (const t of rows) {
     const l = normLocale(t.locale)
     if (l === lang || !site.locales.includes(l)) continue
-    if (ch.translations_review && t.status !== 'ready') continue
+    if (ch.translations_review && t.status !== 'ready') {
+      if (l === site.default_locale)
+        throw new Error(L(ctx, `「${ch.name}」要求审核译文，请先确认 ${l} 译文`, `Confirm the ${l} translation before publishing to "${ch.name}"`))
+      continue
+    }
     texts[l] = { title: t.title, summary: t.summary, body: t.body, keywords: t.keywords }
   }
   if (!texts[site.default_locale])
@@ -313,7 +317,7 @@ export async function publishTo(ctx: any, input: { article_id: string; dry?: boo
     }
     upsert(ctx, row, a, ch, { status: 'published', warning, media: JSON.stringify(media), cms_id: String(r.cms_id), cms_collection: r.collection ?? '', slug: r.slug ?? '', url: r.url, error: '', published_at: prev?.published_at || t, ...localeRow })
     // 文章本身：第一次发出去就算已发布；url 记第一个网站的（发社媒时带这个链接）
-    ctx.db.update('articles', a.id, { status: 'published', ...(a.url ? {} : { url: r.url }), ...(a.published_at ? {} : { published_at: t }) })
+    ctx.db.update('articles', a.id, { status: 'published', ...(plan && !source.lang ? {lang: plan.lang} : {}), ...(a.url ? {} : { url: r.url }), ...(a.published_at ? {} : { published_at: t }) })
     if (!prev?.cms_id) trackChange(ctx, { kind: 'article', ref_id: a.id, channel_id: ch.id, title: L(ctx, `发布文章：${a.title}（${ch.name}）`, `Published article: ${a.title} (${ch.name})`), pages: localeRow.locale_urls ? Object.values(JSON.parse(String(localeRow.locale_urls))) as string[] : [r.url] })
     return { ...r, channel: ch.name, updated: !!prev?.cms_id, ...(warning ? { warning } : {}), ...(localeRow.locale_urls ? { locales: JSON.parse(String(localeRow.locale_urls)) } : {}) }
   } catch (e: any) {

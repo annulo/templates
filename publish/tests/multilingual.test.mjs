@@ -275,3 +275,39 @@ test('a website cover is optional, independent of inline images and shared by tr
   assert.equal(cms[0].body.cover, a.cover)
   assert.equal(cms.length, 1)
 })
+
+test('manual translation is reviewed, stays separate from the original, and matches the publish preview', async () => {
+  const {ctx, site, a, cms, tables} = fixture()
+  languages.setReview({channel_id: site.id, review: true}, ctx)
+  const request = {article_id: a.id}
+  const zh = {...request, locale: 'zh', title: '沙发指南', body: '<p>选沙发</p><img src="https://img.test/a.png">'}
+  await translations.manual(zh, ctx)
+  await assert.rejects(translations.manual({...zh, title: 'overwrite'}, ctx), /already exists/)
+  await translations.save({...request, locale: 'ar', title: 'دليل', body: '<p>دليل</p><img src="https://img.test/a.png">'}, ctx)
+  assert.equal(tables.article_translations[0].chat_id, undefined)
+  const detail = await languages.article(request, ctx)
+  assert.deepEqual(detail.states.map(row => row.state), ['source','ready','draft'])
+  assert.deepEqual(await languages.preview(request, ctx), [{id:site.id, included:['en','zh'], excluded:['ar']}])
+  assert.equal(cms.length, 0)
+  const result = await script(ctx, site)(request)
+  assert.deepEqual(Object.keys(result.locales), ['en','zh'])
+  assert.equal(cms[0].body._i18n.zh.title, zh.title)
+  assert.equal(cms[0].body.title, 'Sofa guide')
+  assert.equal(a.lang, 'en', 'first publish pins the source of legacy articles')
+  site.default_locale = 'ar'
+  assert.match((await languages.preview(request, ctx))[0].error, /Confirm the ar/)
+  translations.update({id: detail.states[2].id, confirm:true}, ctx)
+  assert.deepEqual((await languages.preview(request, ctx))[0].included, ['ar','en','zh'])
+})
+
+test('a source outside the site stays visible and requires the default translation', async () => {
+  const {ctx, site, a} = fixture()
+  a.lang = 'de'
+  const request = {article_id:a.id}
+  const info = await languages.article(request, ctx)
+  assert.equal(info.states[0].locale,'de')
+  assert.equal(info.states[0].state,'source')
+  assert.match((await languages.preview(request, ctx))[0].error, /translate it into en/)
+  await translations.manual({...request,locale:'en',title:'Sofa guide',body:a.body},ctx)
+  assert.deepEqual(await languages.preview(request, ctx), [{id:site.id,included:['en'],excluded:['zh','ar']}])
+})

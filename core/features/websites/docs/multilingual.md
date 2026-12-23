@@ -39,6 +39,9 @@ creght 站点自己就支持多语言（例子：www.pofungfurniture.com，源�
 
 ### 翻译
 
+- 外贸与产品运营的「新建网站文章」和写作简报共用语言选择。选定网站后，默认使用网站的默认语言作为原文，其他语言可逐一取消。选题简报保存语言和翻译目标，自己写时草稿记录原文语言，AI 写作后按选择翻译。
+- 未翻译的语言允许手动新增译文，保留正文图片，保存后视为已确认。发布弹窗通过 `languages.preview` 复用网站发布的语言筛选规则，显示本次要发和跳过的语言，默认语言不满足审核要求时提示原因。
+
 - 文章页上，要发的网站有多种语言时，正文上面出现语言标签：`English（原文）｜中文 · 已翻译｜العربية · 原文已改｜Português · 未翻译`。点哪种语言就看、改哪种语言的译文（手动改直接存进 `article_translations`）。
 - 按钮「翻译」（`TaskButton`，新任务 `tasks/translate-article.md`），默认勾上网站开了、但还没翻译或者原文已改的那几种语言。本机函数只负责取数和存表：`translations.context` 拿原文、已有的译文、术语表、网站的语言；`translations.save` 按语言存译文和 `source_hash`。
 - **写法**（用户能改）：`prompts/translate-article.md`，页面上「AI 要求」改了存到 `user/prompts/translate-article.md`。内容是每种语言的语气、地区（比如葡语用巴西葡语）、要不要本地化举例。

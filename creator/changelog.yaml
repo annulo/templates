@@ -2,6 +2,10 @@
 # Annulo 的升级卡片按界面语言从这里取（没有这种语言用 en）；git tag 的说明只写英文，文件里没有这一版时才用它。
 # Upgrade notes, newest first: each entry has a version plus one note per language (zh, en, … add more as needed).
 
+- version: 0.37.0
+  zh: "网站文章封面可选。正文上方可切换语言、手动补译，发布前可核对语言。"
+  en: "Website article covers are optional. Review languages before publishing and add translations above the article."
+
 - version: 0.36.1
   zh: "网站检查只检查官网，避免把交付后台的禁止收录等设置误报为问题。"
   en: "Website checks now use the public site and skip the delivery console, avoiding false indexing warnings."

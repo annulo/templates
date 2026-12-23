@@ -7,6 +7,7 @@
 //                                             各语言发上去的网址。还没读过语言的 creght 站点先读一次
 //   languages.setLang({ article_id, lang })   改文章的原文语言
 
+import { localePlan } from './_publish'
 import { L } from './_i18n'
 import { articleLang, multilingualSites, normLocale, parseLocales, readSiteLocales, sourceHash, unionLocales } from './_locales'
 
@@ -77,3 +78,19 @@ export function setLang(input: { article_id: string; lang: string }, ctx: any) {
   return { article_id: a.id, lang }
 }
 
+
+// 发布弹窗沿用实际发布的选取规则，不上传图片、不调用网站发布脚本。
+export async function preview(input: {article_id: string}, ctx: any) {
+  const a = ctx.db.get('articles', input.article_id)
+  if (!a) throw new Error(L(ctx, '没有这篇文章', 'Article not found'))
+  const sites = await multilingualSites(ctx)
+  return sites.map(({ch, site}) => {
+    try {
+      const plan = localePlan(ctx, a, ch)!
+      const included = [site.default_locale, ...plan.others]
+      return {id: ch.id, included, excluded: site.locales.filter(l => !included.includes(l))}
+    } catch (e: any) {
+      return {id: ch.id, error: String(e?.message ?? e)}
+    }
+  })
+}
