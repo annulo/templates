@@ -14,7 +14,7 @@ import { tr } from '../lib/i18n'
 import { dbList, videoSrc, type Article, type Asset } from '../lib/shuttle'
 import { uploadAssets, type UploadItem } from '../lib/assets'
 import { usePasteFiles } from '../lib/usePasteFiles'
-import { FIELDS, fieldsFor } from '../plugins/social/local/_fields'
+import { FIELDS, fieldsFor, toRich } from '../plugins/social/local/_fields'
 import { parseList, tagsOf, typeOf, type ArticleType } from '../local/_types'
 import { fileSrc } from '../lib/files'
 
@@ -22,7 +22,7 @@ import { fileSrc } from '../lib/files'
 const imgSrc = (u: string) => fileSrc(u)
 
 // 一篇文章的编辑框和阅读视图，按文章类型显示字段（local/_types.ts）：
-//   长文：标题、摘要、封面（发网站用，空的用正文第一张图）、富文本正文（图在正文里）；图文笔记：标题、纯文字正文、一组配图、封面大字；视频：标题、视频、简介、分区。都有话题。
+//   长文：标题、摘要、封面（发网站用，留空不自动取正文图片）、富文本正文（图在正文里）；图文笔记：标题、纯文字正文、一组配图、封面大字；视频：标题、视频、简介、分区。都有话题。
 
 export type ArticleDraft = { title: string; summary: string; body: string; tags: string; images: string[]; cover: string; cover_text: string; video: string; video_cover: string; category: string }
 
@@ -46,8 +46,11 @@ function limitLine(t: ArticleType, pick: (f: (typeof FIELDS)[string]) => number)
 const maxOf = (t: ArticleType, pick: (f: (typeof FIELDS)[string]) => number) => Math.max(0, ...typePlatforms(t).map((p) => pick(fieldsFor(p, t)!)))
 const chars = (s: string) => [...s].length
 
-export function ArticleEditor({ type, draft, setDraft, editorKey, onUploadingChange }: { type: ArticleType; draft: ArticleDraft; setDraft: (f: (d: ArticleDraft) => ArticleDraft) => void; editorKey: number; onUploadingChange?: (busy: boolean) => void }) {
+export function ArticleEditor({ type, draft, setDraft, editorKey, onUploadingChange, social }: { social?: boolean; type: ArticleType; draft: ArticleDraft; setDraft: (f: (d: ArticleDraft) => ArticleDraft) => void; editorKey: number; onUploadingChange?: (busy: boolean) => void }) {
   const set = <K extends keyof ArticleDraft>(k: K, v: ArticleDraft[K]) => setDraft((d) => ({ ...d, [k]: v }))
+  // 新建社媒长文直接存 Markdown。已有富文本继续用原编辑器，输入时不根据首字符切换。
+  const [markdown] = useState(() => type === 'article' && social && typePlatforms('article').includes('juejin') && !/^\s*</.test(draft.body))
+  const [showCover, setShowCover] = useState(false)
   const imagesMax = maxOf('post', (f) => f.images)
   const tagsMax = maxOf(type, (f) => f.tags)
   const hasCategory = type === 'video' && typePlatforms('video').some((p) => fieldsFor(p, 'video')!.category)
@@ -56,8 +59,16 @@ export function ArticleEditor({ type, draft, setDraft, editorKey, onUploadingCha
     <input value={draft.title} onChange={(e) => set('title', e.target.value)} placeholder={tr('content.title_ph')} aria-label={tr('social.f_title')} className={cx(inputCls, 'h-11 text-lg font-semibold')} />
     {type === 'article' && <>
       <textarea value={draft.summary} onChange={(e) => set('summary', e.target.value)} rows={2} aria-label={tr('content.new_summary')} placeholder={tr('content.summary_ph')} className={cx(inputCls, 'py-2')} />
-      <VideoCoverField value={draft.cover} onChange={(v) => set('cover', v)} onUploadingChange={onUploadingChange} label={tr('article.cover')} hint={tr('article.article_cover_hint')} />
-      <RichEditor key={editorKey} value={draft.body} onChange={(body) => set('body', body)} />
+      {social || draft.cover || showCover ? <VideoCoverField paste={!markdown} value={draft.cover} onChange={(v) => set('cover', v)} onUploadingChange={onUploadingChange} label={tr('article.cover')} hint={tr('article.article_cover_hint')} />
+        : <button type="button" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" onClick={() => setShowCover(true)}><Plus className="size-4" />{tr('article.add_cover')}</button>}
+      {markdown ? <>
+        <Field label="Markdown" hint={tr('social.f_title') + ' · ' + limitLine('article', f => f.titleMax)}>
+          <textarea className={cx(inputCls, 'min-h-80 resize-y py-3 font-mono leading-relaxed')} aria-label="Markdown" value={draft.body} onChange={e => set('body', e.target.value)} />
+        </Field>
+        <ImagesField images={[]} max={20} hint={tr('article.markdown_images')} onUploadingChange={onUploadingChange} onChange={urls => {
+          if (urls.length) setDraft(d => ({ ...d, body: [d.body, ...urls.map(u => `![](${u})`)].filter(Boolean).join('\n\n') }))
+        }} />
+      </> : <RichEditor key={editorKey} value={draft.body} onChange={(body) => set('body', body)} />}
     </>}
     {type === 'video' && <>
       <VideoField video={draft.video} cover={draft.video_cover} onChange={(v) => set('video', v)} />
@@ -74,7 +85,7 @@ export function ArticleEditor({ type, draft, setDraft, editorKey, onUploadingCha
 }
 
 /** 图文笔记的配图：从资料库选、上传本机图片或直接粘贴，拖动排序（第一张是封面），点开看大图 */
-function ImagesField({ images, max, hint, onChange }: { images: string[]; max: number; hint: string; onChange: (l: string[]) => void }) {
+function ImagesField({ images, max, hint, onChange, onUploadingChange }: { onUploadingChange?: (busy: boolean) => void; images: string[]; max: number; hint: string; onChange: (l: string[]) => void }) {
   const [picking, setPicking] = useState(false)
   // 本机图片：上传按钮、直接粘贴（截图、复制的图片），都先进资料库（uploadAssets），再加到配图里
   const fileRef = useRef<HTMLInputElement>(null)
@@ -83,14 +94,14 @@ function ImagesField({ images, max, hint, onChange }: { images: string[]; max: n
   const upload = async (files: File[]) => {
     const room = max - images.length
     if (!files.length || room <= 0) return
-    setUploading(true)
+    setUploading(true); onUploadingChange?.(true)
     try {
       const existing = await dbList('assets').catch(() => [] as Asset[])
       const urls = (await uploadAssets(files.slice(0, room), existing, setUploads)).flatMap((x) => (x.asset?.url ? [x.asset.url] : []))
       onChange([...images, ...urls.filter((u) => !images.includes(u))].slice(0, max))
       setUploads((l) => l.filter((x) => x.status === 'failed'))
     } finally {
-      setUploading(false)
+      setUploading(false); onUploadingChange?.(false)
     }
   }
   // 「从资料库选」弹窗开着时它自己接粘贴，这里不接，免得传两遍
@@ -133,7 +144,7 @@ export function ArticleView({ a }: { a: Article }) {
     {a.summary && <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{a.summary}</p>}
     {a.cover && <button type="button" onClick={() => setZoom(a.cover!)} aria-label={tr('article.cover')} className="mt-4 block cursor-zoom-in"><img src={imgSrc(a.cover)} alt={tr('article.cover')} loading="lazy" className="max-h-48 rounded-lg border border-border object-contain" /></button>}
     {zoom && <Lightbox src={imgSrc(zoom)} onClose={() => setZoom('')} />}
-    <div className="mt-5 border-t border-border pt-4">{a.video && <video src={videoSrc(a.video)} poster={a.video_cover || undefined} controls className="mb-4 w-full rounded-lg bg-black" />}{a.body ? <BodyPreview key={a.updated_at} html={a.body} /> : <p className="text-sm text-muted-foreground">{tr('content.no_body')}</p>}</div>
+    <div className="mt-5 border-t border-border pt-4">{a.video && <video src={videoSrc(a.video)} poster={a.video_cover || undefined} controls className="mb-4 w-full rounded-lg bg-black" />}{a.body ? <BodyPreview key={a.updated_at} html={typePlatforms('article').includes('juejin') ? toRich(a.body) : a.body} /> : <p className="text-sm text-muted-foreground">{tr('content.no_body')}</p>}</div>
     {tagLine}
   </>
   if (t === 'video') return <div className="mt-5 space-y-4 border-t border-border pt-4">

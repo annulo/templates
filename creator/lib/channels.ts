@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import { Globe } from 'lucide-react'
-import { CreghtLogo, DouyinLogo, FacebookLogo, InstagramLogo, LinkedinLogo, ThreadsLogo, WechatLogo, XiaohongshuLogo, XLogo, YoutubeLogo, BilibiliLogo, ZhihuLogo } from '../components/BrandIcons'
+import { CreghtLogo, DouyinLogo, FacebookLogo, InstagramLogo, LinkedinLogo, ThreadsLogo, WechatLogo, XiaohongshuLogo, XLogo, YoutubeLogo, BilibiliLogo, ZhihuLogo, JuejinLogo } from '../components/BrandIcons'
 import type { ChannelType } from './shuttle'
 import { tr } from './i18n'
 
@@ -33,5 +33,6 @@ export const CHANNEL_TYPES: Record<ChannelType, ChannelMeta> = {
   threads: meta('threads', ThreadsLogo, true),
   youtube: meta('youtube', YoutubeLogo, true),
   bilibili: meta('bilibili', BilibiliLogo, true),
+  juejin: meta('juejin', JuejinLogo, true),
   zhihu: meta('zhihu', ZhihuLogo, true),
 }

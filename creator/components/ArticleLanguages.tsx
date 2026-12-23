@@ -43,8 +43,10 @@ export default function ArticleLanguages({ a, onChanged }: { a: Article; onChang
   const [glossaryOpen, setGlossaryOpen] = useState(false)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  const [loadError, setLoadError] = useState('')
   const load = useCallback(() => {
-    runLocal<Info>('languages.article', { article_id: a.id }).then(setInfo).catch(() => setInfo(null))
+    setLoadError('')
+    runLocal<Info>('languages.article', { article_id: a.id }).then(setInfo).catch(e => setLoadError(String(e?.message ?? e)))
   }, [a.id])
   // 原文改了（标题、正文）要重算「原文已改」
   useEffect(load, [load, a.title, a.summary, a.body, a.keywords])
@@ -52,9 +54,10 @@ export default function ArticleLanguages({ a, onChanged }: { a: Article; onChang
   const running = runs[0]
 
   const states = info?.states ?? []
-  const current = states.find((s) => s.locale === sel) ?? states.find((s) => s.state !== 'source') ?? states[0]
+  const current = states.find((s) => s.locale === sel) ?? states.find((s) => s.state === 'source') ?? states[0]
   useEffect(() => setEditing(false), [current?.locale])
   const todo = useMemo(() => states.filter((s) => s.state === 'none' || s.state === 'stale').map((s) => s.locale), [states])
+  if (loadError) return <div className="flex items-center gap-2 text-sm text-destructive">{tr('langs.title')} · {loadError}<Button size="sm" variant="outline" onClick={load}>{tr('langs.reread')}</Button></div>
   if (!info || !info.sites.length || !current) return null
 
   const act = async (key: string, fn: () => Promise<unknown>) => {
@@ -113,7 +116,7 @@ export default function ArticleLanguages({ a, onChanged }: { a: Article; onChang
 
       <div role="tablist" className="mt-3 flex flex-wrap gap-1.5">
         {states.map((s) => (
-          <button key={s.locale} type="button" role="tab" aria-selected={s.locale === current.locale} onClick={() => setSel(s.locale)}
+          <button key={s.locale} type="button" role="tab" aria-selected={s.locale === current.locale} onClick={() => { if (s.locale !== current.locale) { setEditing(false); setSel(s.locale) } }}
             className={cx('inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm transition-colors',
               s.locale === current.locale ? 'border-primary bg-primary/5 font-medium' : 'border-border hover:bg-muted')}>
             {localeName(s.locale)}
@@ -123,15 +126,16 @@ export default function ArticleLanguages({ a, onChanged }: { a: Article; onChang
       </div>
 
       <div className="mt-3 border-t border-border pt-3">
-        {current.state === 'source' ? (
+        {editing && current.state !== 'source' ? (
+          <TranslationEditor key={current.locale} article={a} row={current} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); load(); onChanged?.() }} />
+        ) : current.state === 'source' ? (
           <p className="text-sm text-muted-foreground">{tr('langs.is_source')}</p>
         ) : current.state === 'none' ? (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="text-muted-foreground">{tr('langs.not_yet', { lang: localeName(current.locale) })}</span>
+            <Button size="sm" variant="outline" disabled={!!busy || !!running} onClick={() => setEditing(true)}><Pencil />{tr('langs.manual')}</Button>
             {!running && <Button size="sm" variant="outline" needsShuttle feedback={false} disabled={!!busy} onClick={() => translate([current.locale])}><Languages />{tr('langs.translate_one', { lang: localeName(current.locale) })}</Button>}
           </div>
-        ) : editing ? (
-          <TranslationEditor row={current} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); load(); onChanged?.() }} />
         ) : (
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -151,8 +155,8 @@ export default function ArticleLanguages({ a, onChanged }: { a: Article; onChang
                 {links.map((l) => <a key={l.site} href={l.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primary-text hover:underline">{l.site}<ArrowUpRight className="size-3" /></a>)}
               </p>
             )}
-            <h3 className="mt-3 text-lg leading-snug font-semibold">{current.title}</h3>
-            {current.summary && <p className="mt-1 text-sm text-muted-foreground">{current.summary}</p>}
+            <h3 lang={current.locale} dir="auto" className="mt-3 text-lg leading-snug font-semibold">{current.title}</h3>
+            {current.summary && <p lang={current.locale} dir="auto" className="mt-1 text-sm text-muted-foreground">{current.summary}</p>}
             <div dir={/^(ar|he|fa|ur)\b/.test(current.locale) ? 'rtl' : undefined}><BodyPreview html={current.body ?? ''} /></div>
             {current.keywords && <p className="mt-2 text-xs text-muted-foreground">{tr('langs.keywords')}：{current.keywords}</p>}
           </div>
@@ -165,15 +169,16 @@ export default function ArticleLanguages({ a, onChanged }: { a: Article; onChang
   )
 }
 
-function TranslationEditor({ row, onCancel, onSaved }: { row: LocaleRow; onCancel: () => void; onSaved: () => void }) {
-  const [d, setD] = useState({ title: row.title ?? '', summary: row.summary ?? '', body: row.body ?? '', keywords: row.keywords ?? '' })
+function TranslationEditor({ article, row, onCancel, onSaved }: { article: Article; row: LocaleRow; onCancel: () => void; onSaved: () => void }) {
+  const [d, setD] = useState({ title: row.title ?? '', summary: row.summary ?? '', body: row.body ?? (article.body?.match(/<img\b[^>]*>/gi) || []).join(''), keywords: row.keywords ?? '' })
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState('')
   const save = async () => {
     setSaving(true)
     setErr('')
     try {
-      await runLocal('translations.update', { id: row.id, ...d })
+      if (row.id) await runLocal('translations.update', { id: row.id, ...d })
+      else await runLocal('translations.manual', { article_id: article.id, locale: row.locale, ...d })
       toast(tr('langs.saved'))
       onSaved()
     } catch (e) {
@@ -191,7 +196,7 @@ function TranslationEditor({ row, onCancel, onSaved }: { row: LocaleRow; onCance
       {err && <p className="text-xs text-destructive">{err}</p>}
       <div className="flex justify-end gap-2" dir="ltr">
         <Button variant="outline" size="sm" onClick={onCancel}>{tr('common.cancel')}</Button>
-        <Button size="sm" onClick={save} disabled={saving || !d.title.trim()}>{saving && <Loader2 className="animate-spin" />}{tr('langs.save')}</Button>
+        <Button size="sm" onClick={save} disabled={saving || !d.title.trim() || (!!article.body && !d.body.trim())}>{saving && <Loader2 className="animate-spin" />}{tr('langs.save')}</Button>
       </div>
     </div>
   )

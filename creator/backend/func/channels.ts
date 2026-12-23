@@ -14,7 +14,7 @@ function query(ctx: TalizenFuncContext, table: string, opts: any) {
 // 只给这个 creght 项目的成员读（ctx.member.require()），只返回渠道的类型、名称、站点 id 和访问地址。
 
 const SITES = ['creght_site', 'wordpress']
-const SOCIAL = ['xiaohongshu', 'douyin', 'x', 'linkedin', 'facebook', 'instagram', 'youtube', 'bilibili', 'zhihu']
+const SOCIAL = ['xiaohongshu', 'douyin', 'x', 'linkedin', 'facebook', 'instagram', 'youtube', 'bilibili', 'zhihu', 'juejin']
 
 export function list(_input: unknown, ctx: TalizenFuncContext) {
   ctx.member.require()

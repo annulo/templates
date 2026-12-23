@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import { Globe } from 'lucide-react'
+import { CHANNELS } from './edition'
 import { CHANNEL_TYPES } from './channels'
 import { WechatLogo } from '../components/BrandIcons'
 import { isEn, tr } from './i18n'
@@ -14,7 +15,7 @@ type Platform = { key: string; icon: ComponentType<{ size?: number | string; cla
 const ch = (key: keyof typeof CHANNEL_TYPES): Platform => ({ key, icon: CHANNEL_TYPES[key].icon, get label() { return CHANNEL_TYPES[key].label } })
 const own = (key: string, icon: Platform['icon']): Platform => ({ key, icon, get label() { return tr(`manual_pub.platforms.${key}`) } })
 
-const DOMESTIC: Platform[] = [ch('xiaohongshu'), ch('douyin'), own('wechat_channels', WechatLogo), ch('wechat_mp'), ch('bilibili'), ch('zhihu'), own('weibo', Globe), own('kuaishou', Globe)]
+const DOMESTIC: Platform[] = [ch('xiaohongshu'), ch('douyin'), own('wechat_channels', WechatLogo), ch('wechat_mp'), ch('bilibili'), ch('zhihu'), ...(CHANNELS.includes('juejin') ? [ch('juejin')] : []), own('weibo', Globe), own('kuaishou', Globe)]
 const GLOBAL: Platform[] = [ch('x'), ch('instagram'), ch('threads'), ch('youtube'), own('tiktok', Globe), ch('facebook'), ch('linkedin')]
 
 /** 能选的平台：中文界面国内平台在前，英文界面海外平台在前；「其他」是自己写名字 */

@@ -1,3 +1,4 @@
+import { localeName } from './ArticleLanguages'
 import PlatformLink from './PlatformLink'
 import InstagramPublishRecovery from './InstagramPublishRecovery'
 import { instagramPublishRecovery } from '../lib/instagramPublishRecovery'
@@ -12,7 +13,7 @@ import RunButton from './RunButton'
 import { fileSrc } from '../lib/files'
 import SchedulePopover, { ScheduledLine } from './SchedulePopover'
 import { TYPE_META, typeOf } from './ArticleTypes'
-import { Badge, Button, Dialog, Notice, cx, fmtTime, toast } from './ui'
+import { Badge, Button, Dialog, Notice, cx, fmtTime, inputCls, toast } from './ui'
 import DateTimeField from './DateTimePicker'
 import { enqueue, reveal, stop, usePublishQueue, type PublishJob } from '../lib/publishQueue'
 import WatchControls from './WatchControls'
@@ -113,6 +114,22 @@ export function PublishDialog({ open, ctx, article, posts, pubs, onClose, onRewr
   const machine = useElsewhere(ctx.channels)
   // 网站在前，社媒账号在后
   const accounts = [...ctx.channels.filter(isPublishSite), ...ctx.channels.filter((ch) => !!SOCIAL[ch.type])].filter(ch => !scope || (scope === 'website' ? isSite(ch) : !isSite(ch)))
+  type LanguagePlan = {id: string; included?: string[]; excluded?: string[]; error?: string}
+  const [plans, setPlans] = useState<LanguagePlan[]>([])
+  const [checking, setChecking] = useState(false)
+  const checkSites = open && t === 'article' && accounts.some(ch => ch.type === 'creght_site')
+  useEffect(() => {
+    setPlans([])
+    setChecking(checkSites)
+    if (!checkSites) return
+    let live = true
+    runLocal<LanguagePlan[]>('languages.preview', {article_id: article.id})
+      .then(rows => { if (live) setPlans(rows) })
+      .catch(e => { if (live) setError(String(e?.message ?? e)) })
+      .finally(() => { if (live) setChecking(false) })
+    return () => { live = false }
+  }, [checkSites, article.id])
+  const planFor = (ch: Channel) => plans.find(p => p.id === ch.id)
   const targetAccountId = String((article as any).target_account_id || '')
   const targetAccount = accounts.find(ch => ch.id === targetAccountId)
   const takes = (ch: Channel) => (isSite(ch) ? t === 'article' : supports(FIELDS[ch.type], t))
@@ -132,8 +149,13 @@ export function PublishDialog({ open, ctx, article, posts, pubs, onClose, onRewr
     : isSite(ch) ? (ch.publish_status !== 'ready' || !ch.publisher ? tr('article.pub_site_setup') : '')
     : loggedInElsewhere(ch, machine) ? tr('social.on_machine', { name: loggedInElsewhere(ch, machine) })
     : ch.login_status === 'expired' ? tr('article.pub_expired') : ''
-  const usable = accounts.filter((ch) => !blocked(ch))
+  const usable = accounts.filter((ch) => !blocked(ch) && !planFor(ch)?.error)
   const eligiblePicked = picked.filter(id => usable.some(ch => ch.id === id))
+  const hasJuejin = t === 'article' && usable.some(ch => ch.type === 'juejin' && eligiblePicked.includes(ch.id))
+  const [category, setCategory] = useState('')
+  useEffect(() => {
+    if (open) setCategory(article.category || posts.find(p => accounts.some(ch => ch.id === p.channel_id && ch.type === 'juejin'))?.category || '')
+  }, [open, article.id])
   const unsupported = accounts.filter((ch) => !takes(ch))
   const toggle = (id: string) => setPicked((l) => l.includes(id) ? l.filter((x) => x !== id) : [...l, id])
 
@@ -145,7 +167,7 @@ export function PublishDialog({ open, ctx, article, posts, pubs, onClose, onRewr
     const ts = when === 'later' ? Date.parse(at) : 0
     if (when === 'later' && !(ts > Date.now())) { setError(tr('versions.future_time')); setRunning(false); return }
     try {
-      const r = await runLocal<{ ready: { channel_id: string; post_id?: string; publisher?: string }[]; problems: { channel_id: string; problems: string[] }[] }>('publish.prepare', { article_id: article.id, channel_ids: eligiblePicked, ...(ts ? { scheduled_at: new Date(ts).toISOString() } : {}) })
+      const r = await runLocal<{ ready: { channel_id: string; post_id?: string; publisher?: string }[]; problems: { channel_id: string; problems: string[] }[] }>('publish.prepare', { article_id: article.id, channel_ids: eligiblePicked, ...(hasJuejin ? { juejin_category: category.trim() } : {}), ...(ts ? { scheduled_at: new Date(ts).toISOString() } : {}) })
       const name = (id: string) => accounts.find((c) => c.id === id)?.name ?? ''
       if (!ts && r.ready.length) enqueue(r.ready.map((p) => ({ article_id: article.id, article_title: article.title, channel_id: p.channel_id, channel_name: name(p.channel_id), post_id: p.post_id, publisher: p.publisher })))
       if (r.ready.length) toast(ts ? tr('article.pub_scheduled_toast', { n: r.ready.length }) : tr('article.pub_started_toast', { n: r.ready.length }))
@@ -163,7 +185,8 @@ export function PublishDialog({ open, ctx, article, posts, pubs, onClose, onRewr
   }
 
   const row = (ch: Channel) => {
-    const why = blocked(ch)
+    const plan = planFor(ch)
+    const why = blocked(ch) || plan?.error
     const r = result[ch.id]
     const sent = isSite(ch) ? pubs.find((p) => p.channel_id === ch.id && p.status === 'published') : posts.filter((p) => p.channel_id === ch.id && p.status === 'published').sort((a, b) => Date.parse(b.published_at || '') - Date.parse(a.published_at || ''))[0]
     const { length, max } = lengthOn(article, ch.type)
@@ -176,7 +199,11 @@ export function PublishDialog({ open, ctx, article, posts, pubs, onClose, onRewr
     return <label key={ch.id} className={cx('flex items-center gap-3 rounded-lg border px-3 py-2', why ? 'cursor-default border-border opacity-60' : picked.includes(ch.id) ? 'cursor-pointer border-primary/50 bg-primary/5' : 'cursor-pointer border-border hover:bg-accent/50')}>
       <input type="checkbox" disabled={!!why || running} checked={!why && picked.includes(ch.id)} onChange={() => toggle(ch.id)} className="size-4 accent-primary" />
       <ChannelAvatar ch={ch} />
-      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{ch.name}</span><span className="block text-xs leading-relaxed text-muted-foreground">{note}</span></span>
+      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{ch.name}</span><span className="block text-xs leading-relaxed text-muted-foreground">{note}</span>
+        {checking && ch.type === 'creght_site' && <span className="block text-xs">{tr('langs.reading')}</span>}
+        {plan?.included && <span className="mt-1 block text-xs text-primary-text">{tr('langs.included', {langs: plan.included.map(localeName).join(' · ')})}</span>}
+        {!!plan?.excluded?.length && <span className="block text-xs text-muted-foreground">{tr('langs.excluded', {langs: plan.excluded.map(localeName).join(' · ')})}</span>}
+      </span>
       {isSite(ch) && takes(ch) && (ch.publish_status !== 'ready' || !ch.publisher) && <Button size="sm" variant="outline" needsShuttle onClick={(e) => { e.preventDefault(); void setupPublish(ch.id) }}>{tr('publish.setup')}</Button>}
       {r === 'queued' ? <Badge tone="primary">{tr('article.pub_queued')}</Badge> : r === 'scheduled' ? <Badge tone="primary">{tr('meta.social_status.scheduled')}</Badge> : r ? <Badge tone="bad">{tr('article.pub_not_passed')}</Badge> : null}
     </label>
@@ -184,13 +211,17 @@ export function PublishDialog({ open, ctx, article, posts, pubs, onClose, onRewr
 
   return <Dialog open={open} onClose={onClose} title={tr('article.pub_title', { type: TYPE_META[t].label })} width={580} footer={<>
     <Button variant="ghost" size="sm" onClick={onClose}>{Object.keys(result).length ? tr('common.close') : tr('common.cancel')}</Button>
-    <Button fn="publish.prepare" size="sm" disabled={running || !eligiblePicked.length} onClick={go}>{running ? <Loader2 className="animate-spin" /> : <Send />}{when === 'later' ? tr('article.pub_schedule_go', { n: eligiblePicked.length }) : tr('article.pub_go', { n: eligiblePicked.length })}</Button>
+    <Button fn="publish.prepare" size="sm" disabled={running || (checking && accounts.some(ch => ch.type === 'creght_site' && eligiblePicked.includes(ch.id))) || !eligiblePicked.length || (hasJuejin && !category.trim())} onClick={go}>{running ? <Loader2 className="animate-spin" /> : <Send />}{when === 'later' ? tr('article.pub_schedule_go', { n: eligiblePicked.length }) : tr('article.pub_go', { n: eligiblePicked.length })}</Button>
   </>}>
     <div className="space-y-4">
       {!accounts.length ? <Notice>{tr('versions.no_channels')}<button type="button" className="ml-1 cursor-pointer text-primary-text hover:underline" onClick={() => { onClose(); ctx.go('channels') }}>{tr('versions.go_add', { name: tr('nav.channels') })}</button></Notice> : <>
         <p className="text-sm text-muted-foreground">{tr(scope ? 'article.pub_hint_' + scope : 'article.pub_hint')}</p>
         {targetAccountId && <Notice>{tr('article.pub_target_account', {name:targetAccount?.name || tr('article.pub_target_missing')})}</Notice>}
         <div className="max-h-80 space-y-1 overflow-y-auto">{[...usable, ...accounts.filter((ch) => !usable.includes(ch))].map(row)}</div>
+        {hasJuejin && <label className="block space-y-1 text-sm">
+          <span>{tr('meta.platform.juejin.category')}</span>
+          <input className={inputCls} required value={category} disabled={running} placeholder={tr('meta.platform.juejin.category_hint')} onChange={e => setCategory(e.target.value)} />
+        </label>}
         {scoreShown && aiScore && <div className="space-y-2">
           <p className="flex items-center gap-2 text-sm">{tr('aeo.publish_line', { grade: aiScore.grade, score: aiScore.score })}<AiScoreBadge r={aiScore} /></p>
           {(aiScore.grade === 'D' || aiScore.grade === 'F') && <Notice>{tr('aeo.publish_low')}</Notice>}

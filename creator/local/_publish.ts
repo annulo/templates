@@ -8,7 +8,7 @@
 //   export async function publish(input: { article_id: string; dry?: boolean }, ctx: any) {
 //     return publishTo(ctx, input, '<网站 id>', async ({ a, ch, prev, dry }) => {
 //       const slug = prev?.slug || slugOf(a)
-//       const body = { title: a.title, content: markdown(ctx, a.body), cover: a.cover }   // 按这个网站的字段写
+//       const body = { title: a.title, content: markdown(ctx, a.body), ...(a.cover ? { cover: a.cover } : {}) }   // 按这个网站的字段写
 //       const url = `https://…/blog/${slug}`
 //       if (dry) return { collection: 'posts', slug, body, url }                 // 试发：只返回要发的内容
 //       const cms_id = prev?.cms_id
@@ -106,14 +106,13 @@ async function hostImages(ctx: any, a: Article, ch: Channel, media: Record<strin
 }
 
 /**
- * 发布脚本拿到的 a.cover：文章设了封面用它，没设用正文第一张图（都已经是网站上的地址）。
+ * 发布脚本拿到的 a.cover：只有明确设置才传封面，正文配图独立。
  * 记下脚本有没有读 a.cover：文章设了封面、脚本却没读，是配置发布时还没有封面字段的老脚本，发完提醒用户让助手更新
  */
-function coverFor(ctx: any, a: Article) {
+function coverFor(a: Article) {
   const own = a.cover || ''
-  const value = own || imagesIn(ctx, a.body)[0] || ''
   let read = false
-  Object.defineProperty(a, 'cover', { get: () => ((read = true), value), enumerable: true, configurable: true })
+  Object.defineProperty(a, 'cover', { get: () => ((read = true), own), enumerable: true, configurable: true })
   return { unused: () => !!own && !read }
 }
 const coverWarning = (ctx: any) => L(ctx, '这篇设了封面，但这个网站的发布脚本是旧的，没用上（网站上还是正文第一张图或没有封面）：点「让 AI 更新发布脚本」，更新后再发一次',
@@ -142,7 +141,7 @@ export { wp }
 type LocalePlan = { site: SiteLocales; lang: string; texts: Record<string, LocaleText>; others: string[] }
 
 /** 这篇在这个网站上每种语言用什么内容；单语言网站返回 null。默认语言既不是原文、也没有译文时不能发 */
-function localePlan(ctx: any, a: Article, ch: Channel): LocalePlan | null {
+export function localePlan(ctx: any, a: Article, ch: Channel): LocalePlan | null {
   const site = siteLocales(ch)
   if (!site) return null
   const lang = articleLang(ctx, a, site)
@@ -156,7 +155,11 @@ function localePlan(ctx: any, a: Article, ch: Channel): LocalePlan | null {
   for (const t of rows) {
     const l = normLocale(t.locale)
     if (l === lang || !site.locales.includes(l)) continue
-    if (ch.translations_review && t.status !== 'ready') continue
+    if (ch.translations_review && t.status !== 'ready') {
+      if (l === site.default_locale)
+        throw new Error(L(ctx, `「${ch.name}」要求审核译文，请先确认 ${l} 译文`, `Confirm the ${l} translation before publishing to "${ch.name}"`))
+      continue
+    }
     texts[l] = { title: t.title, summary: t.summary, body: t.body, keywords: t.keywords }
   }
   if (!texts[site.default_locale])
@@ -173,7 +176,7 @@ const withText = (a: Article, t: LocaleText): Article => {
 
 /** 用发布脚本的试发算每种语言的 body，再和默认语言的比出要写进 _i18n 的字段 */
 async function localeBodies(ctx: any, plan: LocalePlan, a: Article, ch: Channel, prev: Publication | null, send: Send) {
-  const cover = a.cover || imagesIn(ctx, a.body)[0] || ''
+  const cover = a.cover || ''
   const bodyOf = (r: SendResult) => (r && typeof r.body === 'object' && r.body && !Array.isArray(r.body) ? (r.body as Record<string, unknown>) : null)
   const out = { i18n: {} as Record<string, Record<string, unknown>>, errors: {} as Record<string, string>, oldScript: false, collection: undefined as string | undefined }
   let main: SendResult
@@ -271,7 +274,7 @@ export async function publishTo(ctx: any, input: { article_id: string; dry?: boo
     // 试发不传图：列出发布时要传到网站的本机图片
     const local = [...new Set([...localImagesIn(ctx, a.body), ...(a.cover && isLocalSrc(a.cover) ? [a.cover] : []), ...(plan ? plan.others.flatMap((l) => localImagesIn(ctx, plan.texts[l].body)) : [])])]
     const bodies = plan?.others.length ? await localeBodies(ctx, plan, a, ch, prev, send) : null
-    const cover = coverFor(ctx, a)
+    const cover = coverFor(a)
     const r = await send({ a, ch, prev, dry: true })
     let out: Record<string, unknown> = cover.unused() ? { ...r, warning: coverWarning(ctx) } : r
     if (plan) {
@@ -294,7 +297,7 @@ export async function publishTo(ctx: any, input: { article_id: string; dry?: boo
       plan.texts[l] = { ...plan.texts[l], body: t.body }
     }
     const bodies = plan?.others.length ? await localeBodies(ctx, plan, a, ch, prev, send) : null
-    const cover = coverFor(ctx, a)
+    const cover = coverFor(a)
     const r = await send({ a, ch, prev, dry: false })
     if (!r?.cms_id || !r.url) throw new Error(L(ctx, '发布脚本没有返回内容 id 和文章地址，不确定有没有发成功：到网站后台看一眼，再让助手检查发布脚本', "The publish script returned no content id or URL, so it's unclear whether it worked: check the site, then have the assistant check the script"))
     const t = now()
@@ -314,7 +317,7 @@ export async function publishTo(ctx: any, input: { article_id: string; dry?: boo
     }
     upsert(ctx, row, a, ch, { status: 'published', warning, media: JSON.stringify(media), cms_id: String(r.cms_id), cms_collection: r.collection ?? '', slug: r.slug ?? '', url: r.url, error: '', published_at: prev?.published_at || t, ...localeRow })
     // 文章本身：第一次发出去就算已发布；url 记第一个网站的（发社媒时带这个链接）
-    ctx.db.update('articles', a.id, { status: 'published', ...(a.url ? {} : { url: r.url }), ...(a.published_at ? {} : { published_at: t }) })
+    ctx.db.update('articles', a.id, { status: 'published', ...(plan && !source.lang ? {lang: plan.lang} : {}), ...(a.url ? {} : { url: r.url }), ...(a.published_at ? {} : { published_at: t }) })
     if (!prev?.cms_id) trackChange(ctx, { kind: 'article', ref_id: a.id, channel_id: ch.id, title: L(ctx, `发布文章：${a.title}（${ch.name}）`, `Published article: ${a.title} (${ch.name})`), pages: localeRow.locale_urls ? Object.values(JSON.parse(String(localeRow.locale_urls))) as string[] : [r.url] })
     return { ...r, channel: ch.name, updated: !!prev?.cms_id, ...(warning ? { warning } : {}), ...(localeRow.locale_urls ? { locales: JSON.parse(String(localeRow.locale_urls)) } : {}) }
   } catch (e: any) {

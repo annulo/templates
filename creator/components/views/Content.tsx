@@ -704,6 +704,8 @@ export function ArticleDetail({ ctx, a, all, posts, pubs, focus, displayStatus, 
           </div>
         </Notice>
       )}
+      {/* 要发的网站开了多种语言时才出现（docs/multilingual.md）：长文才发网站 */}
+      {type === 'article' && publishScope !== 'social' && <ArticleLanguages a={a} onChanged={onChanged} />}
       {/* 稿子：能「在这篇上做」的模板才有（文章表有 draft 字段） */}
       {/* 稿子的编辑条和正文的一样吸在顶上那条下面（--sticky-top） */}
       {work && <div style={{ '--sticky-top': `calc(${headerH}px - 1rem)` } as CSSProperties}><Draft a={a} locked={locked} onChanged={onChanged} control={onDraftControl} onAIWrite={() => setAiOpen({ mode: 'here', preset: 'from_draft' })} /></div>}
@@ -718,7 +720,7 @@ export function ArticleDetail({ ctx, a, all, posts, pubs, focus, displayStatus, 
                 </div>
               </Notice>
             )}
-            <ArticleEditor type={type} draft={draft} setDraft={setDraft} editorKey={editorKey} onUploadingChange={setUploadingCover} />
+            <ArticleEditor social={publishScope === 'social'} type={type} draft={draft} setDraft={setDraft} editorKey={editorKey} onUploadingChange={setUploadingCover} />
           </div>
         ) : (
           // 看的时候加一圈边框，内边距和编辑器的正文一样（px-5 py-4），切到修改时正文不跳；改的时候不要这圈
@@ -740,8 +742,6 @@ export function ArticleDetail({ ctx, a, all, posts, pubs, focus, displayStatus, 
 
       {work && <work.Panel article={a} all={all} open={open} onChanged={onChanged} />}
       {inspiration && <InspirationReferences ctx={ctx} targetType="article" targetId={a.id} onChanged={onChanged} />}
-      {/* 要发的网站开了多种语言时才出现（docs/multilingual.md）：长文才发网站 */}
-      {type === 'article' && publishScope !== 'social' && <ArticleLanguages a={a} onChanged={onChanged} />}
       <PublishRecords ctx={ctx} article={a} posts={posts} pubs={pubs} focus={focus} onChanged={onChanged} onPublish={openPublish} linkedRecords={publicationLinks} />
 
       <PublishDialog open={publishing} ctx={ctx} article={a} posts={posts} pubs={pubs} scope={publishScope} onClose={() => { setPublishing(false); onChanged() }} onRewrite={() => setRewritingOpen(true)} />

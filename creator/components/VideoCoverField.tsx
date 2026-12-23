@@ -10,8 +10,8 @@ import { fileSrc } from '../lib/files'
 import { tr } from '../lib/i18n'
 
 /** A single cover stored in the Library. Failed replacements keep the previous cover. Video covers by default; long-form articles pass their own label and hint. */
-export default function VideoCoverField({ value, onChange, onUploadingChange, label = tr('article.video_cover'), hint = tr('article.video_cover_hint') }: {
-  value: string; onChange: (url: string) => void; onUploadingChange?: (busy: boolean) => void; label?: string; hint?: string
+export default function VideoCoverField({ value, onChange, onUploadingChange, paste = true, label = tr('article.video_cover'), hint = tr('article.video_cover_hint') }: {
+  value: string; paste?: boolean; onChange: (url: string) => void; onUploadingChange?: (busy: boolean) => void; label?: string; hint?: string
 }) {
   const [picking, setPicking] = useState(false), [uploading, setUploading] = useState(false)
   const [uploads, setUploads] = useState<UploadItem[]>([]), [error, setError] = useState('')
@@ -30,7 +30,7 @@ export default function VideoCoverField({ value, onChange, onUploadingChange, la
     } catch (e) { setError((e as Error).message) }
     finally { uploadingRef.current = false; setUploading(false); onUploadingChange?.(false) }
   }
-  usePasteFiles(!picking && !uploading, upload)
+  usePasteFiles(paste && !picking && !uploading, upload)
   return <Field group label={label} hint={hint}>
     <div className="space-y-3">
       {value && <div className="relative w-fit">
@@ -44,7 +44,7 @@ export default function VideoCoverField({ value, onChange, onUploadingChange, la
           {uploading ? <Loader2 className="animate-spin" /> : <Upload />}{uploading ? tr('ui.uploading') : value ? tr('article.replace_cover') : tr('ui.upload')}
         </Button>
         <Button variant="outline" size="sm" disabled={uploading} onClick={() => setPicking(true)}><ImagePlus />{tr('social.pick_assets')}</Button>
-        <span className="text-xs text-muted-foreground">{tr('article.paste_hint')}</span>
+        {paste && <span className="text-xs text-muted-foreground">{tr('article.paste_hint')}</span>}
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       <UploadProgress items={uploads} />

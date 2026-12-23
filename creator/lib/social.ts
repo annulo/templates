@@ -175,6 +175,19 @@ const ALL_SOCIAL: Partial<Record<ChannelType, SocialPlatform>> = {
     metrics: [metric('zhihu', 'views'), metric('zhihu', 'likes'), metric('zhihu', 'comments'), metric('zhihu', 'collects')],
     get loginHint() { return tr('meta.platform.zhihu.login_hint') },
   },
+  // 模板可能先于插件升级，旧插件没有掘金字段时仍能加载其他平台。
+  ...(FIELDS.juejin ? {
+    juejin: {
+      ...fromPlugin('juejin'),
+      get label() { return tr('meta.platform.juejin.label') },
+      get noun() { return tr('meta.platform.juejin.noun') },
+      task: 'social/write-juejin',
+      profileUrl: (ch) => (ch.platform_uid ? `https://juejin.cn/user/${ch.platform_uid}` : ''),
+      get bodyHint() { return tr('meta.platform.juejin.body_hint') },
+      metrics: [metric('juejin', 'views'), metric('juejin', 'likes'), metric('juejin', 'comments'), metric('juejin', 'collects')],
+      get loginHint() { return tr('meta.platform.juejin.login_hint') },
+    },
+  } : {}),
   douyin: {
     ...fromPlugin('douyin'),
     get label() { return tr('meta.platform.douyin.label') },

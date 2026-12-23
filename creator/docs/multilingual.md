@@ -28,7 +28,7 @@ creght 站点自己就支持多语言（例子：www.pofungfurniture.com，源�
 
 ### 数据
 
-- 文章表（三个模板各自的 `tables/articles.json`）加 `lang`：原文是什么语言。新建时取选题简报里的 `language`，没写就取要发的网站的 `default_locale`。
+- 文章表（三个模板各自的 `tables/articles.json`）加 `lang`：原文是什么语言。保存时优先记录实际写作语言，再取来源文章或选题简报的语言。老数据兼容 English 等语言名。已知原文语言不在目标网站时，仍需提供该站默认语言的译文。
 - 新表 `article_translations`（放在 core 的网站模块）：
   - `article_id`、`locale`；
   - `title`、`summary`、`body`、`keywords`：和文章同名的字段，只放译文；封面、图片、视频、slug 都跟原文走；
@@ -38,6 +38,9 @@ creght 站点自己就支持多语言（例子：www.pofungfurniture.com，源�
 - 单独建表、不往文章表里塞 JSON 的原因：每种语言要有自己的状态、能单独改、能看出过没过期，而且三个模板的文章表都不一样，单独一张表放在 core，每个模板都能用。
 
 ### 翻译
+
+- 外贸与产品运营的「新建网站文章」和写作简报共用语言选择。选定网站后，默认使用网站的默认语言作为原文，其他语言可逐一取消。选题简报保存语言和翻译目标，自己写时草稿记录原文语言，AI 写作后按选择翻译。
+- 未翻译的语言允许手动新增译文，保留正文图片，保存后视为已确认。发布弹窗通过 `languages.preview` 复用网站发布的语言筛选规则，显示本次要发和跳过的语言，默认语言不满足审核要求时提示原因。
 
 - 文章页上，要发的网站有多种语言时，正文上面出现语言标签：`English（原文）｜中文 · 已翻译｜العربية · 原文已改｜Português · 未翻译`。点哪种语言就看、改哪种语言的译文（手动改直接存进 `article_translations`）。
 - 按钮「翻译」（`TaskButton`，新任务 `tasks/translate-article.md`），默认勾上网站开了、但还没翻译或者原文已改的那几种语言。本机函数只负责取数和存表：`translations.context` 拿原文、已有的译文、术语表、网站的语言；`translations.save` 按语言存译文和 `source_hash`。
